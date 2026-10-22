@@ -1,77 +1,76 @@
 % === CHAPTER 5: Proposed Approach and Methodology ===
 \chapter{Proposed Approach and Methodology}
 
-% Introduction Paragraph
-This chapter details the foundational algorithmic approaches and computational methodologies driving the KisaanMadad integrated decision-support system. While the subsequent architectural design chapters delineate the structural flow of the application, this section mathematically and procedurally defines the core backend logic. Specifically, the framework is divided into four distinct analytical methodologies: the deep learning pipeline for probabilistic price forecasting, the multi-criteria scoring algorithm for crop recommendation, the standardized environmental equations for irrigation scheduling, and the deterministic rule-based calculators for financial planning. By formally defining these underlying models and their respective data ingestion pipelines, it is demonstrated how the system computationally addresses the localized agricultural uncertainties prevalent within Punjab, Pakistan.
+This chapter presents the procedural and mathematical strategies used in the KisaanMadad decision-support system. The system is organised around four computational modules: probabilistic price forecasting, multi-criteria crop recommendation, FAO-56 irrigation scheduling, and deterministic financial planning. Together, these methods translate local market data, meteorological indicators, agronomic thresholds, and user-provided financial parameters into structured recommendations for agricultural policymakers.
 
 \section{Price Forecasting Methodology}
 
-The Price Forecasting module is designated to predict the stochastic nature of local mandi pricing for primary commodities (wheat, cotton, and rice) utilizing a probabilistic deep learning framework.
+The Price Forecasting module is aimed at forecasting the randomness of local mandi prices for primary crops, namely wheat, cotton, and rice, using a probabilistic deep learning approach.
 
 \subsection{Data Acquisition and Preprocessing}
-The core methodology relies entirely on the extraction of daily wholesale pricing datasets sourced directly from the Punjab Agriculture Marketing Regulatory Authority (PAMRA) and the Agriculture Marketing Information Service (AMIS) spanning the temporal operational window of 2018 to 2023. These time-series datasets encapsulate extreme commodity volatility previously discussed. To prepare the sequences for sequential ingestion, missing entries are interpolated using localized linear imputation to prevent the destruction of temporal continuity. Subsequently, the univariate data is scaled utilizing Min-Max normalization, restricting the continuous values strictly between 0 and 1, ensuring computational stability during the gradient descent optimization phases.
+The underlying approach depends on collecting daily wholesale prices sourced directly from the Punjab Agriculture Marketing Regulatory Authority (PAMRA) and the Agriculture Marketing Information Service (AMIS) for the operational period from 2018 to 2023. These time-series datasets reflect the highly volatile commodity prices discussed earlier in the report. To prepare the sequences for time-series ingestion, gaps are imputed with localised linear interpolation so that the continuity of the time series is not disrupted. Finally, the univariate data are standardised using Min-Max normalisation, where all continuous values are constrained between 0 and 1 to improve numerical stability during gradient descent learning.
 
 \subsection{CNN-LSTM Architecture}
-The predictive engine employs a hybrid Convolutional Neural Network and Long Short-Term Memory (CNN-LSTM) architecture. This approach, benchmarked against classical ARIMA and Prophet implementations \cite{menculini2021comparing}, serves to capture distinct temporal profiles. The initial one-dimensional Convolutional (1D-CNN) layers isolate localized, short-term spatial pricing anomalies and drastic market shocks intrinsic to the mandi system. The extracted feature maps are subsequently transitioned into the LSTM layers, which are mathematically designed to prevent gradient vanishing and systematically learn extended temporal dependencies over the historical sequences. By processing these dual layers, the final fully connected dense layer outputs a deterministic 30-day forward-looking prediction. Furthermore, utilizing dropout layers and randomized weight initializations, the module computes standard deviations formulating the upper and lower statistical confidence intervals necessary to present an actionable probabilistic range to the policymaker.
+The forecasting engine uses a Convolutional Neural Network and Long Short-Term Memory (CNN-LSTM) architecture. Compared with traditional ARIMA and Prophet models \cite{menculini2021comparing}, this model aims to capture different temporal patterns in local commodity prices. The first one-dimensional Convolutional Neural Network (1D-CNN) layers capture short-term pricing aberrations and severe market events intrinsic to the mandi system. The resulting feature maps are then passed to the LSTM layers, which are designed to mitigate vanishing gradients and extract long-term temporal associations from past sequences. Through these layers, the final dense layer predicts prices 30 days forward. Furthermore, by using random weight initialisations and dropout layers, the module calculates standard deviations to estimate upper and lower statistical bounds, thereby providing decision makers with a usable measure of forecasting assurance.
 
 \section{Crop Recommendation Methodology}
 
-The Crop Recommendation module employs a Multi-Criteria Decision Making (MCDM) approach to synthesize diverse environmental and temporal factors, mapping optimal agricultural yields tailored to the specific constraints of the target farm acreage.
+The Crop Recommendation module uses a Multi-Criteria Decision Making (MCDM) technique to integrate varied environmental and temporal conditions, yielding optimal crop recommendations for a given farm area and its constraints.
 
 \subsection{Input Parameters and NASA POWER Integration}
-The procedural algorithm initiates by requesting fundamental parameters from the policymaker: land size, active district within Punjab, and intended planting season. Rather than exclusively relying on static historical templates, the module dynamically queries the NASA POWER API utilizing the district's geographical centroid. This query fetches localized meteorological parameters including cumulative precipitation averages, soil temperature thresholds, and solar radiation baselines.
+The algorithm starts by asking the policymaker for basic parameters: farm size, current district in Punjab, and planting season. Rather than relying only on historical meteorological templates, it connects to the NASA POWER API using the district's geographical centroid. This returns regional meteorological data such as cumulative precipitation averages, soil temperature thresholds, and solar radiation baselines.
 
 \subsection{Multi-Criteria Scoring Mechanism}
-The retrieved meteorological inputs are systematically evaluated against absolute growth thresholds delineated by standardized FAO crop calendars. The algorithm assigns weighted compatibility scores ($S_{c}$) for each candidate crop ($c$) based on four primary attributes: thermal suitability ($W_{T}$), precipitation alignment ($W_{P}$), market proximity and expected mandi demand ($W_{M}$), and temporal planting window accuracy ($W_{D}$). The final recommendation integer is computed via an additive aggregation:
+The meteorological inputs are then compared against absolute growth thresholds delineated by the official FAO crop calendar. The algorithm assigns a weighted suitability score ($S_c$) to each potential crop ($c$) according to four key characteristics: thermal fit ($W_T$), rainfall alignment ($W_P$), market proximity and expected mandi demand ($W_M$), and temporal planting window accuracy ($W_D$). The recommendation score is calculated using the additive function:
 \begin{equation}
-    S_{c} = \alpha W_{T} + \beta W_{P} + \gamma W_{M} + \delta W_{D}
+    S_c = \alpha W_T + \beta W_P + \gamma W_M + \delta W_D
 \end{equation}
-where the coefficients $\alpha, \beta, \gamma,$ and $\delta$ represent the relative deterministic weightings isolated during the initial model tuning. Candidate crops are sorted in descending ordinal rank based on $S_{c}$, ensuring that the final output presented to the policymaker explicitly reflects the most agronomically resilient and economically viable options for their highly specific microclimate and geographic restraints.
+where the coefficients $\alpha$, $\beta$, $\gamma$, and $\delta$ are the relative deterministic weights identified during initial model tuning. Crop candidates are ordered in descending rank by $S_c$, so the output delivered to the policymaker explicitly accounts for the most agronomically suitable and profitable matches for the specific microclimate and locational constraints.
 
 \section{Irrigation Scheduling Methodology}
 
-Operating at the core of the system's resource management capabilities, the Irrigation Scheduling module is rigidly predicated upon the international FAO-56 Penman-Monteith standard \cite{allen1998crop}.
+At the core of the system's resource allocation capacity, the Irrigation Scheduling module is based on the international FAO-56 Penman-Monteith method \cite{allen1998crop}.
 
-\subsection{Reference Evapotranspiration ($ET_0$)}
-The primary computational step requires determining the reference evapotranspiration ($ET_0$), signifying the environmental evaporative demand. The application pulls near-real-time absolute metrics---specifically maximum and minimum air temperature ($T$), solar radiation ($R_s$), atmospheric pressure, and approximate wind speed---directly from the NASA POWER API. The standard Penman-Monteith equation computes $ET_0$ in mm per day:
+\subsection{Reference Evapotranspiration}
+The first step in the computation is the calculation of reference evapotranspiration ($ET_0$), representing the evaporative demand of the atmosphere. The application draws upon near-real-time values of maximum and minimum air temperature ($T$), solar radiation ($R_s$), pressure, and estimated wind speed from the NASA POWER API. The standard Penman-Monteith equation calculates $ET_0$ in mm/day:
 \begin{equation}
-    ET_0 = \frac{0.408 \Delta (R_n - G) + \gamma \frac{900}{T + 273} u_2 (e_s - e_a)}{\Delta + \gamma (1 + 0.34 u_2)}
+    ET_0 = \frac{0.408 \Delta (R_n - G) + \gamma \frac{900}{T + 273} u_2 (e_s - e_a)}{\Delta + \gamma (1 + 0.34u_2)}
 \end{equation}
-where $\Delta$ is the slope of the vapor pressure curve, $R_n$ represents net radiation, $G$ is soil heat flux, $\gamma$ denotes the psychrometric constant, $u_2$ corresponds to wind speed, and $(e_s - e_a)$ defines the vapor pressure deficit.
+where $\Delta$ is the slope of the vapor pressure curve, $R_n$ is net radiation, $G$ is soil heat flux, $\gamma$ is the psychrometric constant, $u_2$ is wind speed, and $(e_s - e_a)$ represents the vapor pressure deficit.
 
 \subsection{Hargreaves-Samani Fallback}
-Recognizing the probability of API packet loss or incomplete NASA dataset rendering for wind speed and humidity variables, the methodology implements a graceful degradation mechanism via the Hargreaves-Samani equation. Relying exclusively on extraterrestrial radiation ($R_a$) and extreme localized atmospheric temperatures ($T_{max}, T_{min}$), the fallback estimates:
+Acknowledging the risk of API packet loss or incomplete NASA wind speed and humidity data, the approach uses a fallback mechanism via the Hargreaves-Samani equation. Using only extraterrestrial radiation ($R_a$) and maximum and minimum regional atmospheric temperatures ($T_{max}$ and $T_{min}$), the fallback estimates:
 \begin{equation}
     ET_0 = 0.0023 \cdot R_a \cdot (T_{mean} + 17.8) \cdot \sqrt{T_{max} - T_{min}}
 \end{equation}
-This strategy ensures absolute stability for the continuous operation of the mobile device without compromising vital agricultural scheduling.
+This approach guarantees stability for continuous mobile operation without compromising critical agricultural planning.
 
-\subsection{Crop Evapotranspiration ($ET_c$) and Scheduling}
-Subsequently, the system references predefined FAO statistical tables to lock the precise crop coefficient ($K_c$) identical to the active growth stage (initial, development, mid-season, or late season) of the policymaker's designated commodity. Actual crop evapotranspiration ($ET_c$) is derived:
+\subsection{Crop Evapotranspiration and Scheduling}
+The system then uses preset FAO statistical tables to select the exact crop coefficient ($K_c$) for the current growth stage of the policymaker's designated commodity, whether initial, development, mid-season, or late season. Crop evapotranspiration ($ET_c$) is calculated as:
 \begin{equation}
     ET_c = K_c \times ET_0
 \end{equation}
-The aggregated weekly $ET_c$ values translate directly into actionable volumetric fluid requirements, thereby allowing the module to push automated, mathematically precise watering schedules directly mitigating Pakistan's pressing hydrological volatility.
+The weekly sum of $ET_c$ values is directly converted into volumetric water requirements, enabling the module to provide an automated, mathematically accurate irrigation schedule that supports planning under Pakistan's critical water scarcity.
 
 \section{Financial Planning Methodology}
 
-Unlike the stochastic and environmental complexities governing the prior modules, the Financial Planning methodology employs strict, deterministic, and rule-based mathematical structures to provide complete economic clarity.
+The Financial Planning module is based upon deterministic and rule-based mathematical structures rather than the stochastic and environmental considerations of the previous modules. This planning process adopts deterministic calculations to deliver clear economic estimates.
 
 \subsection{Loan Amortization Calculator}
-The financial architecture provides a standard cyclic loan calculator assessing the fiscal viability of banking advances. Accepting inputs for principal amount ($P$), annual interest rate ($r$), and total tenure in months ($n$), the engine calculates the equatable monthly installment ($EMI$):
+The financial framework supplies a standard recurrent loan calculator for evaluating the economic feasibility of banking advances. It takes as inputs the principal amount ($P$), monthly interest rate ($r$), and tenure in months ($n$). The engine computes the equated monthly installment ($EMI$) as:
 \begin{equation}
-    EMI = P \times \left( \frac{r(1+r)^n}{(1+r)^n - 1} \right)
+    EMI = P \times \frac{r(1+r)^n}{(1+r)^n - 1}
 \end{equation}
-where $r$ is mathematically reduced to the fractional monthly rate.
+where $r$ is reduced to the monthly fractional rate.
 
 \subsection{Revenue and Profit Projection}
-In parallel, the revenue engine cross-references the latest available PAMRA price indices against the estimated regional crop yield ($Y$) to formulate an expected gross revenue timeline. Additionally, it systematically tracks categorical expenses such as seeds, fertilizers, and arthi commission margins ($E_{total}$). Expected net profitability ($N_p$) is subsequently formulated:
+Simultaneously, the revenue engine matches the most recent PAMRA price indices with local crop yield ($Y$) to develop an anticipated gross revenue schedule. Additionally, it systematically monitors expenditure categories such as seeds, fertilizers, and arthi commissions ($E_{total}$). The expected net profitability ($N_p$) is then defined as:
 \begin{equation}
     N_p = (\text{Current Mandi Price} \times Y) - E_{total}
 \end{equation}
-This deterministic tracking actively establishes the fiscal stability required for macroeconomic planners traditionally excluded from formal planning structures to optimize operational expenditures.
+This deterministic monitoring establishes a basis for macroeconomic planners to evaluate operational costs and expected revenue using transparent calculations.
 
 \section{Conclusion}
 
-To conclude, the procedural approaches formulated to drive KisaanMadad are demonstrably anchored in a combination of predictive machine learning analysis, standardized environmental algorithms, and resolute mathematical logic. The application dynamically fuses localized economic variables gathered from PAMRA and AMIS with real-time planetary metrics supplied by the NASA POWER API. By successfully encoding the probabilistic CNN-LSTM framework alongside the rigid FAO-56 Penman-Monteith methodology, the system transitions complex backend mechanics into actionable foresight. The established algorithms serve as the core intelligence foundation upon which the overarching system architecture and user interface, detailed in the subsequent chapter, are constructed.
+In conclusion, the procedural strategies developed to inform KisaanMadad are based on a combination of predictive machine learning, environmental algorithms, and deterministic mathematical logic. The software dynamically integrates local economic indicators from PAMRA and AMIS with global meteorological indicators from the NASA POWER API. By translating the probabilistic CNN-LSTM model and the deterministic FAO-56 Penman-Monteith approach into deployable procedures, the system converts intricate backend operations into predictive knowledge. These algorithms form the intelligence foundation upon which the system architecture and user interface, outlined in the next chapter, are built.
 % === END CHAPTER 5 ===

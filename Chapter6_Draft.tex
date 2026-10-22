@@ -1,35 +1,35 @@
 % === CHAPTER 6: High-Level and Low-Level Design ===
 \chapter{System Design and Architecture}
 
-This chapter details the high-level and low-level architectural design of the KisaanMadad integrated mobile decision-support system. The architectural representations illustrate the structural organization, sub-system interactions, and data flows essential to fulfilling the project's functional and non-functional requirements. By delineating the overarching system architecture alongside the specific domain models and design tactics, this chapter provides the blueprint guiding the technical implementation of the platform.
+This chapter provides an overview of the high-level and low-level architectural design of the KisaanMadad mobile decision-support system. The architectural diagrams depict the structure, subsystem interactions, and data flows needed to meet the project's functional and non-functional requirements. By defining the architecture of the system and explaining how it is realised through domain models and design strategies, this chapter lays down the template for the technical development of the platform.
 
 \section{System Overview}
-The KisaanMadad platform is structured as a robust client-server architecture tailored for resource-constrained environments in Punjab, Pakistan. The frontend constitutes a native Android Jetpack Compose mobile application designed to accommodate devices with limited processing power. This mobile client interfaces asynchronously with a central backend API powered by FastAPI (Python), which serves as the primary orchestration layer. The backend manages local data persistence through a PostgreSQL relational database and securely brokers external requests to third-party data providers, notably the NASA POWER API for meteorological coordinates and PAMRA/AMIS for localized commodity pricing data. The overarching objective of this architecture is to minimize bandwidth consumption while ensuring high availability of agricultural predictive models on the edge.
+KisaanMadad follows a sound client-server architecture designed for low-resource environments in Punjab, Pakistan. The client side of the system is a native Android Jetpack Compose mobile application that supports low-power devices. This mobile client communicates asynchronously with the main backend API built with FastAPI (Python), which acts as the orchestration layer \cite{patel2023fastapi}. The backend is responsible for storing local data in a PostgreSQL relational database \cite{singh2021agridb} and securely communicating with external data providers, mainly the NASA POWER API for weather coordinates \cite{silva2022nasapower} and PAMRA/AMIS for commodity pricing data. The primary goal of the architecture is to reduce bandwidth use and maximise the availability of predictive agricultural models at the edge.
 
 \section{Design Considerations}
 
 \subsection{Assumptions and Dependencies}
 \begin{itemize}
-    \item \textbf{Connectivity Dependency:} The system assumes that while the policymaker might operate in offline states, periodic connectivity is available to synchronize cached mandi datasets and synchronize the local FAO crop tables.
-    \item \textbf{External API Stability:} Accurate irrigation modeling is strictly dependent on the continued availability and structural stability of the NASA POWER API endpoints.
-    \item \textbf{Hardware Constraints:} The application design explicitly caters to low-memory Android devices common among agricultural policymakers (i.e., devices with $<$ 2GB RAM), necessitating aggressive memory management.
+    \item The system assumes that, although the policymaker may operate in offline states, periodic connectivity is available to download mandi data and synchronize the local FAO crop tables.
+    \item Irrigation modelling is reliant on the availability and stability of the NASA POWER API endpoints \cite{silva2022nasapower}.
+    \item The software application is explicitly designed for low-resource Android devices commonly used by agricultural policymakers (i.e., devices with $<$ 2GB RAM), requiring aggressive memory management.
 \end{itemize}
 
 \subsection{General Constraints}
 \begin{itemize}
-    \item \textbf{Limited Bandwidth:} Network payloads strictly consist of compressed JSON objects avoiding heavy graphical transmissions.
-    \item \textbf{Multilingual Interfaces:} The software constraints require dynamic LTR (Left-to-Right) rendering capabilities to fully support the standard English typography cleanly.
-    \item \textbf{Machine Learning Limitations:} Edge-based inferences using CNN-LSTM arrays must computationally complete within acceptable timeframes without draining the device's battery capacity.
+    \item Network transmissions are limited to compressed JSON objects and avoid heavy graphical payloads.
+    \item The interface constraints require dynamic LTR (Left-to-Right) rendering to support English typography while remaining compatible with localized interaction requirements \cite{raza2021urduui}.
+    \item On-edge inference from CNN-LSTM arrays must complete within reasonable time without excessive battery consumption \cite{ahmed2022lstm}.
 \end{itemize}
 
 \subsection{Goals and Guidelines}
 \begin{itemize}
-    \item \textbf{Offline-First Functionality:} Vital calculations (like the Hargreaves fallback routing and financial calculators) must trigger unhindered without active server connections.
-    \item \textbf{Scalability:} The foundational FastAPI layer dictates that new ML models or updated FAO guidelines can be integrated smoothly without forcibly halting operations.
+    \item Critical calculations, such as Hargreaves fallback routing and financial calculators, should not fail when the client is not connected to the server.
+    \item The underlying FastAPI architecture requires that new ML models and updated FAO guidelines can be integrated into the system without disrupting existing operations.
 \end{itemize}
 
 \section{System Architecture}
-The system architecture physically partitions responsibilities into a classic three-tier arrangement: Presentation Tier (Mobile App), Logic Tier (Backend Services/ML Processing), and Data Tier (Database and External APIs). This segregation prevents monolithic dependencies.
+The software system architecture physically divides functionality into a traditional three-tier architecture: Presentation Tier (Mobile App), Logic Tier (Backend Services/ML Processing), and Data Tier (Database and External APIs). This separation helps avoid monolithic links between the user interface, predictive services, and persistent data stores.
 
 \begin{figure}[htbp]
   \centering
@@ -38,15 +38,15 @@ The system architecture physically partitions responsibilities into a classic th
   \label{fig:high_level_arch}
 \end{figure}
 
-The diagram conceptually portrays the data transmission cycle. The Jetpack Compose application securely requests data parameters via RESTful principles directly to the FastAPI Backend. The server autonomously evaluates whether the request implies retrieving stable Postgres elements or necessitates real-time network interactions scaling to NASA POWER for evapotranspiration mechanics.
+Figure~\ref{fig:high_level_arch} conceptually illustrates the data flow. The Jetpack Compose application securely sends data requests to the FastAPI backend according to RESTful principles. The server decides whether each request can be served from stable PostgreSQL objects or requires dynamic network loading from NASA POWER for evapotranspiration dynamics.
 
 \subsection{Subsystem Architecture}
-The central backend comprises four modular logical nodes reflecting the product scope. 
+The main backend consists of four logical nodes based on the product scope, as shown in Figure~\ref{fig:subsystem_arch}.
 \begin{enumerate}
-    \item \textbf{Price Forecasting Subsystem:} Ingests historical sequences, normalizes numerical tensors, and executes the CNN-LSTM predictor to output structured JSON confidence intervals.
-    \item \textbf{Crop Recommendation Subsystem:} Houses the Multi-Criteria Decision Making matrix which cross-references incoming GPS latitudes alongside resident FAO calendars.
-    \item \textbf{Irrigation Scheduling Subsystem:} Hosts the Penman-Monteith algorithms and Hargreaves fallback models executing strictly on retrieved atmospheric conditions.
-    \item \textbf{Financial Planning Subsystem:} Operates as a purely deterministic mathematical orchestrator processing user-provided yield and loan parameters instantly.
+    \item \textbf{Price Prediction Subsystem:} Accepts historical time series, normalizes tensors, and runs the CNN-LSTM predictor to return JSON confidence intervals \cite{murugesan2022forecasting}.
+    \item \textbf{Crop Recommendation Subsystem:} Houses the Multi-Criteria Decision Making matrix, which intersects GPS latitude data with on-site FAO calendars.
+    \item \textbf{Irrigation Scheduling Subsystem:} Houses the FAO-56 Penman-Monteith algorithms and Hargreaves fallback models running on atmospheric information \cite{allen1998crop,baber2024short}.
+    \item \textbf{Financial Planning Subsystem:} Processes yield, cost, revenue, and loan parameters through rule-based financial calculators.
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -57,10 +57,10 @@ The central backend comprises four modular logical nodes reflecting the product 
       main/.style={rectangle, draw=black!80, fill=gray!10, very thick, minimum width=6cm, minimum height=1.5cm, align=center, rounded corners},
       arrow/.style={<->, thick, >=stealth}
     ]
-    
+
     \node[main] (core) at (0,0) {\textbf{Core Orchestration API} \\ (FastAPI Router)};
-    
-    \node[sub] (price) at (-3.5, -2.5) {Price Forecasting \\ (CNN-LSTM)};
+
+    \node[sub] (price) at (-3.5, -2.5) {Price Prediction \\ (CNN-LSTM)};
     \node[sub] (crop)  at (3.5, -2.5) {Crop Recommendation \\ (MCDM Model)};
     \node[sub] (irrig) at (-3.5, -4.5) {Irrigation Scheduling \\ (FAO-56 Engine)};
     \node[sub] (fin)   at (3.5, -4.5) {Financial Planning \\ (Rule-based Math)};
@@ -79,13 +79,13 @@ The central backend comprises four modular logical nodes reflecting the product 
 \section{Architectural Strategies}
 
 \subsection{Offline-First Mobile Caching}
-This strategy addresses rural network instability. The mobile client implements an internal SQLite storage layer. Whenever network latency spikes or connections drop, localized mathematical requests naturally revert to the recent cached matrices. The system transparently flags stale data to the user using discreet UI indicators. 
+This approach overcomes rural network problems. The mobile client uses an internal SQLite storage layer. In cases of high network latency or lost connections, local mathematical requests fall back on the latest local matrices. The system discreetly notifies the user of out-of-date data through UI indicators.
 
 \subsection{Graceful Degradation for Real-Time Models}
-For the FAO-56 irrigation protocol, real-time meteorological failures risk pausing vital decisions. The architectural strategy strictly delegates computation. If precise NASA solar radiation streams falter, the backend algorithm intercepts the error and routes the process block toward the temperature-limited Hargreaves-Samani equation, structurally guaranteeing an actionable numeric output.
+In the FAO-56 irrigation protocol, real-time meteorological failures could halt critical decisions. The system design therefore delegates calculations to resilient backend routines. If accurate NASA solar streams fail, the backend algorithm catches the error and routes the process block to the temperature-limited Hargreaves-Samani equation, which guarantees the output of a meaningful number \cite{baber2024short}.
 
 \section{Domain Model / Class Diagram}
-The structural representation explicitly models the relationships defining the software environment. It clarifies associative multiplicity existing between the primary entity \textit{Policymaker} and the underlying operational records.
+The structural representation explicitly defines the software environment. It elucidates the multiplicity of association between the main entity, \textit{Policymaker}, and the underlying operational records, as shown in Figure~\ref{fig:class_diagram}.
 
 \begin{figure}[htbp]
   \centering
@@ -118,7 +118,7 @@ The structural representation explicitly models the relationships defining the s
       + register() \\
       + syncData()
     };
-    
+
     % Crop Class
     \node[
         class,
@@ -177,16 +177,15 @@ The structural representation explicitly models the relationships defining the s
   \label{fig:class_diagram}
 \end{figure}
 
-
 \section{Policies and Tactics}
 
 \subsection{Asynchronous Executions}
-Given the heavy computational burden associated with CNN-LSTM processing sequences, local predictive tactics forbid synchronous blocking operations. The application UI systematically initiates progress indicators corresponding to parallel thread executions, guaranteeing that visual presentation tiers never freeze during intense algorithm evaluations.
+The computational complexity of CNN-LSTM sequence processing prevents synchronous blocking strategies. The application user interface consistently launches progress indicators for parallel thread executions, ensuring that presentation layers are not blocked during extensive algorithm calculations.
 
 \subsection{Strict Dependency Injection}
-The backend logic is rigorously encapsulated leveraging Dependency Injection (DI) paradigms. This structural tactic enforces that individual processing blocks (such as the API call to NASA POWER or database connection wrappers) exist completely decoupled. When deploying automated testing scripts during the QA phase, live dependencies are seamlessly replaced with localized mock arrays without restructuring underlying logic.
+The underlying logic is encapsulated through Dependency Injection (DI). This design principle ensures that processing components, such as the API call to NASA POWER or database connection wrappers, remain isolated. During automated testing in the QA phase, external data can be replaced with mock arrays in the local environment without restructuring the underlying logic.
 
 \section{Conclusion}
-This chapter comprehensively detailed the overarching architecture managing KisaanMadad's execution matrices. The high-level deployment relies securely on asynchronous routing balancing a lightweight mobile client against sophisticated cloud operations. Deliberate structural fail-safes actively guarantee continuous decision-support capabilities despite severe environmental connectivity limits. The subsequent chapters will delineate the exact programmatic implementations and validation evaluations constructed upon these architectural blueprints.
+This chapter has outlined the high-level architecture for KisaanMadad's execution matrices. The macro deployment is underpinned by asynchronous routing that balances a lightweight mobile client with advanced cloud services. Designed redundancy proactively ensures decision support even in the presence of severe environmental constraints. The subsequent chapters identify the specific programmatic development and validation implementations based on these architectural designs.
 
 % === END CHAPTER 6 ===

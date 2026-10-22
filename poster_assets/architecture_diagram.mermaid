@@ -1,0 +1,50 @@
+flowchart LR
+    %% Theme: Deep Green (#015927), Neon Yellow (#D9FF00), Dark Grey (#2A2A2A)
+    classDef source fill:#015927,stroke:none,color:#D9FF00,rx:8,ry:8,font-family:'Poppins',sans-serif,font-weight:500;
+    classDef module fill:#D9FF00,stroke:none,color:#015927,rx:8,ry:8,font-family:'Poppins',sans-serif,font-weight:700;
+    classDef ui fill:#015927,stroke:none,color:#D9FF00,rx:40,ry:40,font-family:'Poppins',sans-serif,font-weight:700;
+
+    subgraph DS [Data Sources]
+        direction TB
+        A1[PAMRA & AMIS<br>Mandi Prices]:::source
+        A2[NASA POWER API<br>Meteorological Data]:::source
+        A3[FAO Standards<br>Crop Calendars & Kc]:::source
+        A4[Macro Inputs<br>Regional Parameters]:::source
+    end
+
+    subgraph CM [Core Modules]
+        direction TB
+        B1[Price Forecasting<br>CNN-LSTM / Prophet]:::module
+        B3[Regional Irrigation<br>FAO-56 Penman-Monteith]:::module
+        B2[Strategic Crop Planning<br>Multi-criteria Scoring]:::module
+        B4[Macro Finance<br>Rule-based Projections]:::module
+    end
+
+    subgraph UI [End User]
+        direction TB
+        C1((KisaanMadad<br>Policymaker<br>Dashboard)):::ui
+    end
+
+    %% Removed custom font from clusters to perfectly fix bounding box clipping
+    style DS fill:#2A2A2A,stroke:none,color:#D9FF00,font-weight:bold,rx:15,ry:15
+    style CM fill:#2A2A2A,stroke:none,color:#D9FF00,font-weight:bold,rx:15,ry:15
+    style UI fill:#2A2A2A,stroke:none,color:#D9FF00,font-weight:bold,rx:15,ry:15
+
+    %% Edges mapped exactly to node vertical positions to ensure neat, untangled arrows
+    A1 --> B1
+    
+    A2 --> B3
+    A3 --> B3
+    
+    A2 --> B2
+    A3 --> B2
+    
+    A4 --> B2
+    A4 --> B4
+
+    B1 --> C1
+    B3 --> C1
+    B2 --> C1
+    B4 --> C1
+
+    linkStyle default stroke:#D9FF00,stroke-width:3px,fill:none;

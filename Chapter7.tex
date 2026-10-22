@@ -1,28 +1,28 @@
 % === CHAPTER 7: Implementation and Test Cases ===
 \chapter{Implementation and Test Cases}
 
-This chapter details the software implementation of the KisaanMadad integrated decision-support system, designed specifically for agricultural policymakers in Punjab, Pakistan. It also outlines the test cases executed to ensure the system's reliability, accuracy, and performance in macroeconomic planning scenarios.
+This chapter outlines the implementation of the KisaanMadad integrated decision-support system for agricultural policymakers in Punjab, Pakistan. It also describes the test scenarios performed to validate the system for accuracy, reliability, and efficiency in macroeconomic planning scenarios.
 
 \section{Implementation Details}
 
 \subsection{Technology Stack}
-The implementation leverages a modern, scalable technology stack capable of delivering complex analytical insights:
+The solution is based on a modern technology stack designed to deliver complex analytical insights:
 \begin{itemize}
-    \item \textbf{Frontend:} Jetpack Compose is utilized to construct a responsive, English-language analytical interface that deploys natively on Android devices.
-    \item \textbf{Backend:} A Python-based FastAPI server orchestrates the machine learning inferences and external API requests efficiently.
-    \item \textbf{Database:} PostgreSQL is used for robust relational data persistence, including historical mandi prices and policymaker profiles.
-    \item \textbf{Machine Learning:} TensorFlow and Keras form the foundation of the CNN-LSTM price forecasting architecture.
+    \item Jetpack Compose is used to develop a mobile-first, English-language analytical application that runs natively on Android.
+    \item A Python-based FastAPI server efficiently manages machine learning inferences and external API calls.
+    \item PostgreSQL is employed for reliable relational data storage, including historical mandi prices and policymaker information.
+    \item TensorFlow and Keras form the foundation of the CNN-LSTM price forecasting architecture.
 \end{itemize}
 
 \subsection{Module Implementation}
 \subsubsection{Price Forecasting Module}
-The price forecasting module was implemented using a hybrid CNN-LSTM network. Historical data from PAMRA and AMIS (2018--2023) was preprocessed, normalized, and fed into 1D-CNN layers to extract localized market volatility features. LSTM layers subsequently processed these features to output 30-day probabilistic forecasts with confidence intervals, empowering policymakers with forward-looking economic data.
+The price forecasting module was implemented using a hybrid CNN-LSTM network. Historical data from PAMRA and AMIS (2018--2023) was preprocessed, normalised, and passed through 1D-CNN layers to capture market volatility features. These features were then fed into LSTM layers to produce 30-day probabilistic forecasts with confidence intervals, providing policymakers with forward-looking economic intelligence.
 
 \subsubsection{Crop Recommendation Module}
-The crop recommendation engine was developed as a Multi-Criteria Decision Making (MCDM) algorithm. It queries the NASA POWER API using HTTP REST requests to retrieve real-time solar radiation and precipitation metrics. These metrics are mathematically weighted against FAO crop calendars to generate a ranked suitability score for regional crop planning.
+The crop recommendation engine was developed as a Multi-Criteria Decision Making (MCDM) algorithm. It makes HTTP REST calls to the NASA POWER API to retrieve live solar radiation and precipitation data. These values are weighted against FAO crop calendars to produce a ranked suitability score for regional crop planning.
 
 \subsubsection{Irrigation Scheduling Module}
-The irrigation module implements the FAO-56 Penman-Monteith standard. The backend calculates the reference evapotranspiration ($ET_0$) dynamically. For edge cases where complete meteorological data is unavailable, a programmatic fallback to the Hargreaves equation was successfully implemented, ensuring continuous operational stability.
+The irrigation module implements the FAO-56 Penman-Monteith standard. The backend dynamically calculates reference evapotranspiration ($ET_0$). In cases where complete meteorological data is unavailable, a programmatic fallback to the Hargreaves equation was adopted, ensuring continuous and stable operation.
 
 \section{Test Cases}
 
