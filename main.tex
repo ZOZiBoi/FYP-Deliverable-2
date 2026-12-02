@@ -69,7 +69,7 @@ This states Authors’ declaration that the work presented in the report is thei
 \pagebreak
 % === ABSTRACT ===
 \section*{Abstract}
-Pakistani policymakers and macro-planners in the agricultural sector grapple with a host of structural challenges that severely limit agricultural productivity and regional incomes: water scarcity, high crop price volatility, and the almost non-existent data-based decision-support tools at the administrative level. In this report, we describe KisaanMadad (``Farmer Help''), an integrated decision-support system for the farmers of Punjab, Pakistan. The system integrates four modules with distinct functionalities into a single native Android app: a price prediction engine that uses a CNN-LSTM hybrid model and compares with Prophet and ARIMA; a crop recommendation engine using a multi-criteria approach that combines real-time weather, crop suitability, planting schedules, and water resources; an irrigation planning engine based on the FAO-56 Penman-Monteith approach to calculate reference evapotranspiration $ET_0$, then apply crop coefficients $K_c$ to calculate regional water needs; and a financial planning suite with macro loan calculators, revenue projections, and expenses. All modules use localised data---mandi prices from PAMRA and AMIS in Punjab and weather data from the NASA POWER API---and are displayed via an English-language dashboard for highly literate policy stakeholders. As a whole, KisaanMadad is anticipated to diminish the information asymmetry felt by bureaucrats, enhance regional irrigation productivity, and deliver useful forecasts to support more profitable and climate-resilient agricultural production.
+Pakistani policymakers and macro-planners in the agricultural sector grapple with a host of structural challenges that severely limit agricultural productivity and regional incomes: water scarcity, high crop price volatility, and the almost non-existent data-based decision-support tools at the administrative level. This report describes KisaanMadad (``Farmer Help''), an integrated decision-support system for agricultural policymakers in Punjab, Pakistan, built as a native Android app backed by a FastAPI service. It integrates four modules: price forecasting for wheat, cotton, rice, tomato and onion, combining a CNN-LSTM forecast of the next market day with a 1--12 month outlook, each shown with an 80\% range and a confidence rating and with price alerts delivered as notifications; a multi-criteria crop recommendation engine using NASA POWER climate normals, water availability, mandi proximity and crop calendars; an irrigation scheduler that applies the FAO-56 Penman-Monteith method to the coming week's weather forecast; and a financial planner with loan, revenue and expense tools at live mandi rates. Forecasts are trained on 16 years of AMIS Punjab mandi prices, cleaned by an auditable sanitizer and refreshed daily, and are served only where they beat simple baselines on data they never saw: on the January--October 2026 test the next-market-day forecast was off by 0.3--6.7\% on average across the five crops, and the tomato outlook beat both baselines at every horizon. The system passed all 70 automated tests and 25 manual system tests.
 \pagebreak
 % === END ABSTRACT ===
 
@@ -80,13 +80,16 @@ Pakistani policymakers and macro-planners in the agricultural sector grapple wit
 Pakistan's agricultural sector is the mainstay of the national economy, accounting for 23.54\% of gross domestic product (GDP) and providing 37.4\% of employment \cite{pakistan_economic_survey_2025}. However, it operates under extreme structural stress. Pakistani farmers are predominantly smallholders, with 97\% owning less than 12.5 acres of land \cite{rana2025farmers}, placing them among those most vulnerable to market shocks and least likely to access formal advisory services. This vulnerability is exacerbated by water insecurity: per capita availability has declined from 5,260~m\textsuperscript{3} in 1951 to 908~m\textsuperscript{3} in 2021, well below the internationally recognised scarcity threshold of 1,000~m\textsuperscript{3} \cite{pcrwr2021water}, while irrigation efficiency in the canal network remains below 40\%. Price volatility arising from macroeconomic uncertainty and strong commodity spillovers further depresses farm incomes. Despite these constraints, Pakistan's agri-technology ecosystem remains fragmented: applications typically provide either price discovery or weather information, and no reviewed application combines both financial planning and agronomic advisory support.
 
 \paragraph{System Overview.}
-KisaanMadad is a mobile application for wheat, cotton, and rice stakeholders in Punjab, Pakistan. It integrates four decision-support modules into a single English-language interface for agricultural policymakers and administrators. The Price Forecasting module provides probabilistic forecasts of commodity prices for major markets in Punjab. The Crop Recommendation module generates ranked crop planting suggestions using weather conditions, market opportunities, crop calendars, and water availability. The Irrigation Scheduling module produces weekly regional irrigation schedules based on meteorological conditions. Finally, the Financial Planning module offers macro-level loan calculators, crop revenue projections, and expense trackers---features absent from all other applications reviewed in this study.
+KisaanMadad is a mobile application for agricultural policymakers and administrators in Punjab, Pakistan, covering wheat, cotton, rice, tomato and onion. It integrates four decision-support modules into a single English-language interface. The Price Forecasting module shows each mandi's price history, a forecast for the next market day and for 1, 3, 6 and 12 months ahead with ranges and confidence ratings, advice on nearby mandis, and price alerts. The Crop Recommendation module generates ranked crop planting suggestions using weather conditions, market opportunities, crop calendars, and water availability. The Irrigation Scheduling module produces weekly regional irrigation schedules based on meteorological conditions. Finally, the Financial Planning module offers macro-level loan calculators, crop revenue projections, and expense trackers---features absent from all other applications reviewed in this study.
 
 \paragraph{Technical Approach.}
-The forecasting engine is based on a CNN-LSTM hybrid model that combines convolutional layers for capturing local patterns with long short-term memory layers for capturing longer temporal dependencies. The model is trained on daily wholesale price data from PAMRA and AMIS (2018--2023) and benchmarked against Prophet and ARIMA baselines \cite{menculini2021comparing}. Irrigation scheduling follows the FAO-56 Penman-Monteith standard \cite{allen1998crop}, calculating reference evapotranspiration $ET_0$ using NASA POWER API radiation, temperature, and precipitation data, then multiplying by crop coefficient $K_c$ to produce crop evapotranspiration $ET_c = K_c \times ET_0$; the Hargreaves--Samani equation is used as a fallback when complete radiation data are unavailable. Crop recommendation scoring combines these meteorological variables, FAO crop calendar data, and proximity weighting for nearby mandis. The economic module uses rule-based calculators parameterised from user inputs and current crop income models.
+The forecasting engine is based on a CNN-LSTM hybrid model that combines convolutional layers for capturing local patterns with long short-term memory layers for capturing longer temporal dependencies. It is trained on daily AMIS Punjab mandi prices from 2010 to 2026 (about 1.6 million reports from 136 mandis), together with the Punjab-wide price index and NASA POWER weather, and outputs the 10th, 50th and 90th percentiles of the next report. Each model is compared with simple baselines (last price, and the seasonal norm for months ahead) and is served only where it is better by a significant margin on held-out data. Irrigation scheduling follows the FAO-56 Penman-Monteith standard \cite{allen1998crop}, calculating reference evapotranspiration $ET_0$ from the district's 7-day weather forecast and multiplying by the crop coefficient $K_c$ to obtain $ET_c = K_c \times ET_0$; the Hargreaves--Samani equation is used when humidity, wind or radiation is unavailable. Crop recommendation scoring combines NASA POWER climate normals, FAO crop calendars, water availability and distance to the nearest mandi. The financial module uses deterministic calculators driven by user inputs and the latest AMIS mandi rates.
 
-\paragraph{Expected Outcomes and Novelty.}
-KisaanMadad is expected to provide agricultural policymakers with timely, localised intelligence that reduces market distortions and information asymmetry in the mandi system. By integrating scientifically grounded irrigation scheduling into a mobile platform, the system aims to improve regional water-use efficiency in a water-stressed country. This work presents five key contributions that distinguish it from existing literature and commercial offerings: (1) it is the first mobile platform to integrate price forecasting, crop recommendation, irrigation planning, and financial planning in one Pakistani agri-application; (2) it provides FAO-56 compliant $ET_0$ computation on a mobile device for planners allocating macro-level water resources; (3) it offers financial planning tools not evident in existing solutions; (4) all models are trained and evaluated on regional PAMRA/AMIS mandi data and NASA POWER meteorological data rather than global commodity indices; and (5) the solution uses an English-language interface optimised for the highly literate policymaker community it targets.
+\paragraph{Results.}
+On the untouched January--October 2026 test, the next-market-day forecast was off by 1.1\% for wheat, 2.1\% for cotton, 0.3\% for rice, 6.7\% for tomato and 3.9\% for onion on average, and its 80\% ranges held 82--89\% of actual prices. The CNN-LSTM is served for tomato and onion, where it beat last-price persistence; for the field crops, where most reports repeat the previous price, persistence is served. For tomato, the months-ahead model beat both baselines at every horizon from 1 to 12 months. All 70 automated tests and 25 manual system tests pass.
+
+\paragraph{Outcomes and Novelty.}
+KisaanMadad provides agricultural policymakers with timely, localised intelligence that reduces market distortions and information asymmetry in the mandi system. By integrating scientifically grounded irrigation scheduling into a mobile platform, the system aims to improve regional water-use efficiency in a water-stressed country. This work presents five key contributions that distinguish it from existing literature and commercial offerings: (1) it is the first mobile platform to integrate price forecasting, crop recommendation, irrigation planning, and financial planning in one Pakistani agri-application; (2) it provides FAO-56 compliant $ET_0$ computation on a mobile device for planners allocating macro-level water resources; (3) it offers financial planning tools not evident in existing solutions; (4) all models are trained and evaluated on regional AMIS mandi data and NASA POWER meteorological data rather than global commodity indices, and every forecast states how reliable it is; and (5) the solution uses an English-language interface optimised for the highly literate policymaker community it targets.
 \pagebreak
 % === END EXECUTIVE SUMMARY ===
 
@@ -135,7 +138,6 @@ Definitions of key terms, along with the expansions of acronyms and abbreviation
 
 \subsection{Acronyms and Abbreviations}
 \begin{description}
-    \item[PAMRA] Punjab Agriculture Marketing Regulatory Authority
     \item[AMIS] Agriculture Marketing Information Service
     \item[NASA POWER] NASA Prediction of Worldwide Energy Resources API
     \item[CNN-LSTM] Convolutional Neural Network and Long Short-Term Memory hybrid
@@ -146,82 +148,42 @@ Definitions of key terms, along with the expansions of acronyms and abbreviation
 \end{description}
 
 \section{Conclusion}
-To conclude, this chapter has provided a foundational understanding of the profound systemic challenges impeding Pakistan's agriculture sector, including severe water scarcity, widespread yield gaps, and significant market price volatility. The fragmented nature of current digital interventions necessitates the development of KisaanMadad, an integrated decision-support system aimed at empowering agricultural policymakers. The remaining document is structured to provide a comprehensive exploration of this proposed solution. Chapter 2 delves into an extensive literature review and analysis of related work. Chapter 3 discusses the system design and architecture of the proposed platform. Chapter 4 outlines the specific methodology employed for each of the four core modules. Chapter 5 details the technical implementation of the system. Chapter 6 presents the results and evaluation of the developed modules. Finally, Chapter 7 provides the conclusion and highlights avenues for future work.
+To conclude, this chapter has provided a foundational understanding of the profound systemic challenges impeding Pakistan's agriculture sector, including severe water scarcity, widespread yield gaps, and significant market price volatility. The fragmented nature of current digital interventions necessitates the development of KisaanMadad, an integrated decision-support system aimed at empowering agricultural policymakers. The remaining document is structured to provide a comprehensive exploration of this proposed solution. Chapter 2 sets out the project vision, scope and goals. Chapter 3 reviews related work. Chapter 4 specifies the software requirements. Chapter 5 describes the methodology of each module, and Chapter 6 the system design and architecture. Chapter 7 details the implementation and the test cases, Chapter 8 is the user manual, and Chapter 9 concludes with future work.
 % === END CHAPTER 1: INTRODUCTION ===
 \chapter{Project Vision}
 \section{Problem Domain Overview}
-Agriculture is an important sector in Pakistan, accounting for 23.54\% of the GDP and 23\% of the working population.
-Over one third of the population \cite{pakistan_economic_survey_2025}. In total however, 97\% of all farmers in the country are owner and farmers of their farms.
-less than 12.5 acres of land \cite{rana2025farmers} and the sector is dominated by small-scale farming units that are
-Not having modern technology and data-driven insights. This productivity divide results in substan-
-tial yield gaps of 40--60\% \cite{adb2021pakistan}. Our integrated application integrates some of the important agricultural decisions
-tasks---ranging from macro selection of crops to irrigation planning at regional level; forecasting prices and economic analysis of agricultural enterprises.
-planning. The system can be deployed as a whole and offers more accurate, timely, action-based and complete information.
-sustainable information for regional and national policy makers that can enhance regional economic outcomes and national food sustainability.
-security.
+Agriculture is a central sector of Pakistan's economy, accounting for 23.54\% of GDP and 37.4\% of employment \cite{pakistan_economic_survey_2025}. Some 97\% of farmers own less than 12.5 acres of land \cite{rana2025farmers}, and the sector is dominated by small farming units without access to modern technology or data-driven insight. The resulting productivity gap shows in yield gaps of 40--60\% \cite{adb2021pakistan}. KisaanMadad brings together several decisions that agricultural planners make, from crop selection and irrigation planning at regional level to price forecasting and the economics of farm enterprises, and gives regional and national policymakers accurate, timely and actionable information that supports regional economic outcomes and national food security.
 
 \section{Problem Statement}
-The issue is the current situation in which Pakistani farmers and policy-makers are still depending on fragmented and piecemeal approaches.
-Instead of integrated, data-driven approaches, methods and traditional rules of thumb. This shortfall
-Results in less than optimal agricultural policy decisions regarding crop rotation, water allocations and timing markets.
-This project aims to develop one decision support system in English language to automate predictive
-models and give real-time insights, minimizing risks and maximizing the efficiency of macroeconomic processes.
+Pakistani farmers and policymakers still depend on fragmented tools and traditional rules of thumb rather than integrated, data-driven methods. This leads to sub-optimal policy decisions on crop rotation, water allocation and market timing. This project develops a single English-language decision-support system that automates predictive models and provides timely insights, reducing risk and improving the efficiency of agricultural planning.
 
 \section{Problem Elaboration}
-The problem has several key sub-domains that are key factors limiting agricultural production.
-tivity and profitability.
+The problem has several sub-domains that limit agricultural productivity and profitability.
 
 \subsection{Market Information Asymmetry}
-In agricultural markets, prices are volatile and government officials don't have access to any information.
-Real-time, forward-looking wholesale mandi price predictions. There are no existing applications that provide predic-
-field with a wide variety of unexplored applications.With the advanced machine learning models (CNN-LSTM) \cite{pide2022wheat} to extract tive insights, there is a wide variety of opportunities left in the agricultural field.
-Shocks to the economy \cite{habib2021price} and delay in mitigation.
+Agricultural prices are volatile, and officials have no access to forward-looking, mandi-level price forecasts. No existing application provides predictive price insight, although machine learning models such as CNN-LSTM have shown promise for agricultural prices \cite{pide2022wheat}. Without such insight, responses to economic shocks are delayed \cite{habib2021price}.
 
 \subsection{Irrigation Inefficiency}
-Despite the serious water crisis in Pakistan, the water productivity of agriculture is still very low \cite{pcrwr2021water}.
-cause of continued dependence on traditional flood irrigation, which causes substantial volumetric losses
-\cite{worldbank2023water}. Also, there is a marked dearth of easily available software with scientifically tested
-To ensure correct and effective regional scale evapotranspiration modelling (e.g. FAO-56 standard \cite{allen1998crop}).
-Arranging irrigation for managers.
+Despite Pakistan's serious water crisis, the water productivity of agriculture remains low \cite{pcrwr2021water}, partly because of continued reliance on traditional flood irrigation, which causes large volumetric losses \cite{worldbank2023water}. There is also little readily available software that applies a scientifically tested method, such as the FAO-56 standard \cite{allen1998crop}, to regional irrigation planning.
 
 \subsection{Fragmented Tools}
-Digital agricultural tools are very fragmented, providing isolated functions of basic weather prediction, crop management, etc.
-Information or individual advisories \cite{pasha2024agritech}. Further, they generally don't have a deep enough understanding of analysis and compre-
-For policy planners, however, there were hensive English-language interfaces, which were largely unsuitable for.
-high-level macroeconomic planning \cite{fao2023dss}.
+Digital agricultural tools are fragmented, providing isolated functions such as basic weather information, crop management tips or individual advisories \cite{pasha2024agritech}. They generally lack the depth of analysis, and the comprehensive English-language interfaces, that high-level policy planning requires \cite{fao2023dss}.
 
 \subsection{Financial Exclusion}
-Persistent financial exclusion and poor formal planning capacity in the agriculture sector \cite{sbp2024finance}. The
-The lack of in-depth financial modules in the existing agri-tech applications forces planners
-To have a strong intuition for making macroeconomic decisions, not just mathematically predicted.
-Monitoring of revenues, input monitoring and systemic cost estimation.
+Financial exclusion and weak formal planning capacity persist in the agriculture sector \cite{sbp2024finance}. Existing agri-tech applications lack financial modules, so planners must rely on intuition rather than calculation when monitoring revenues, input costs and system-wide expenses.
 
 \section{Goals and Objectives}
-The project aims to fill the gap in the absence of an integrated decision support system and will be achieved by the following objectives:
-The following activities, for policymakers, are recommended:
+The project fills the gap left by the absence of an integrated decision-support system through the following objectives:
 \begin{enumerate}
-    \item Train a probabilistic machine learning model, compare CNN-LSTM with baseline model.
-A set of models \cite{menculini2021comparing} was developed to accurately predict the mandi crop prices.
-    \item Develop a multi criteria crop recommendation scoring system.
-    \item Use the FAO-56 Penman Monteith approach to develop an irrigation scheduling module for efficient use.
-water management.
-    \item Create a financial planning module that estimates revenues and costs.
-    \item Roll out the system as a user-friendly analytical tool in English for macroeconomic analysis.
-planners.
+    \item Train probabilistic machine learning models for mandi prices and compare the CNN-LSTM with baseline methods \cite{menculini2021comparing}, serving a model only where it is more accurate.
+    \item Develop a multi-criteria crop recommendation scoring system.
+    \item Develop an irrigation scheduling module based on the FAO-56 Penman-Monteith method for efficient water management.
+    \item Create a financial planning module that estimates revenues, costs and loan repayments.
+    \item Deliver the system as a user-friendly English-language analytical tool for planners.
 \end{enumerate}
 
 \section{Project Scope}
-The project will be divided into two major phases, research and development. The research
-The phase comprises an extensive literature review to develop knowledge of the existing agricultural DSS.
-Solutions, predictive modeling techniques and water management strategies. It also consists of identifying
-The development of trusted open data sources such as AMIS, PAMRA and NASA POWER to provide model
-Influences the inputs of the system.
-This is the development phase where the development of the KisaanMadad platform is worked upon geographically targeted to Pun-
-The country was mainly focused on wheat, cotton, and rice, and it was located in the state of Punjab, in the country of Pakistan. The software consists of four built-in components:
-The ML-based crop price forecasting, multi-criteria crop recommendation and FAO-56 compliant regional irri-prediction tools are also included.
-Offline capable macroeconomic financial calculators and gation scheduling. The final product:
-A tool that processes data in English language and provides analytical output. Real-time physical IoT sensors, computer vision disease.
-The detection and direct micro-loan integrations are clearly beyond scope of the project.
+The project comprised research and development. The research phase included a literature review of existing agricultural decision-support systems, predictive modelling techniques and water management strategies, and the identification of trusted open data sources: AMIS Punjab for mandi prices and NASA POWER and Open-Meteo for weather. The development phase built the KisaanMadad platform for Punjab, Pakistan, covering wheat, cotton and rice, together with tomato and onion for price forecasting. The software consists of four components: machine-learning price forecasting with alerts, multi-criteria crop recommendation, FAO-56 compliant irrigation scheduling, and financial calculators that work offline. The final product is an English-language analytical tool. Real-time IoT sensors, computer-vision disease detection and direct micro-loan integration are beyond the scope of the project.
 
 \section{Sustainable Development Goals}
 This project focuses on two Sustainable Development Goals (SDGs): Zero Hunger, and Industry, Innovation, and Infrastructure.
@@ -265,9 +227,7 @@ In summary, this chapter establishes the project vision by contextualising the m
 \input{Chapter6_Draft}
 \input{Chapter7}
 
-% Adjust counter to ensure next chapter is Chapter 9 (since Chapter 8 is currently skipped)
-\setcounter{chapter}{8}
-\input{Chapter9}
+\input{Chapter8_UserManual}
 \input{Chapter10}
 {
 \bibliographystyle{ieeetr}

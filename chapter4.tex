@@ -7,30 +7,31 @@ This chapter presents the Software Requirements Specification (SRS) for the Kisa
 
 The system offers the following features:
 \begin{itemize}
-    \item Mandi price forecasting with uncertainty
+    \item Mandi price history, next-market-day forecast and 1--12 month outlook with uncertainty ranges and a confidence rating
+    \item Market insights: nearest mandi, better prices nearby, rank across Punjab
     \item Crop recommendation based on multiple criteria
-    \item FAO-56 standard compliant irrigation scheduler with NASA POWER data
-    \item Loan calculator and revenue calculator
+    \item FAO-56 standard compliant irrigation scheduler with live weather forecasts
+    \item Loan calculator and revenue calculator at live mandi rates
     \item Expense tracker
     \item English language analytical interface
     \item Offline-capable core functionality
-    \item Price alert push notifications
+    \item Price alert rules with device notifications
 \end{itemize}
 
 \section{Functional Requirements}
 
 \subsection{Price Forecasting Module}
 \begin{enumerate}
-    \item The system shall enable the Policymaker to select a major crop (wheat, cotton, or rice) and make a 30-day probabilistic mandi price forecast.
-    \item The system shall retrieve historical daily PAMRA and AMIS data for its forecast algorithm outputs.
-    \item The system shall display the upper and lower bounds of the confidence intervals alongside the median predicted price.
-    \item The system shall send push notifications in case an anomaly or 10\% short-term price increase is detected for the Policymaker's selected crop.
+    \item The system shall enable the Policymaker to select a crop (wheat, cotton, rice, tomato or onion) and a mandi, and view a probabilistic forecast for the next market day and for 1, 3, 6 and 12 months ahead.
+    \item The system shall retrieve historical daily AMIS Punjab mandi prices, refreshed daily, for its history views and forecast models.
+    \item The system shall display the upper and lower bounds of the prediction range alongside the median predicted price, with a confidence rating.
+    \item The system shall notify the Policymaker when a price alert rule is triggered: a rise or fall above a chosen threshold within 30 days, or a price outside the expected range.
 \end{enumerate}
 
 \subsection{Crop Recommendation Module}
 \begin{enumerate}
     \item The system shall accept explicit parameters from the Policymaker such as land size, district, and planting season.
-    \item The system shall use these parameters through the NASA POWER API to obtain local and current weather data.
+    \item The system shall use these parameters to obtain the district's seasonal climate (temperature and rainfall normals) from NASA POWER data.
     \item The system shall systematically assess inputs based on FAO crop calendars and aggregate environmental metrics.
     \item The system shall compute and display a multi-criteria compatibility index which measures the suitability of the top recommended crops.
 \end{enumerate}
@@ -38,7 +39,7 @@ The system offers the following features:
 \subsection{Irrigation Scheduling Module}
 \begin{enumerate}
     \item The system shall use the standard FAO-56 Penman-Monteith approach to calculate baseline reference evapotranspiration ($ET_0$).
-    \item The system shall extract real-time solar radiation, temperature, and precipitation factors from NASA POWER API data.
+    \item The system shall use a 7-day weather forecast (temperature, humidity, wind, solar radiation and precipitation) for the district.
     \item The system shall use the specified crop coefficient ($K_c$) in harmony with the Policymaker's crop growth cycle to calculate crop evapotranspiration ($ET_c$).
     \item The system shall provide an irrigation schedule with the volume of water needed or watering durations.
 \end{enumerate}
@@ -53,7 +54,7 @@ The system offers the following features:
 
 \subsection{User Management}
 \begin{enumerate}
-    \item The system shall enable the Policymaker to set up an account using their mobile phone and perform OTP token-based authentication.
+    \item The system shall enable the Policymaker to set up an account using their email address and perform OTP token-based authentication.
     \item The system shall require the Policymaker to establish a profile with primary farm district and preferred interface language.
     \item The system shall locally store initial Policymaker profile data and passively synchronize it to the cloud service.
 \end{enumerate}
@@ -72,7 +73,7 @@ The system offers the following features:
     Reliability & Uninterrupted operation without unexpected errors. & Vital for daily irrigation scheduling reliability. \\
     Usability & Simplicity and ease of use of the user interface. & Requires English, analytical charts, and non-complex structural design. \\
     Availability & Consistency of application and backend accessibility. & Necessitates offline resilience in rural Punjab. \\
-    Scalability & Scalability of user numbers and data payloads. & Scales to growing PAMRA archives and Policymaker registrations. \\
+    Scalability & Scalability of user numbers and data payloads. & Scales to growing AMIS archives and Policymaker registrations. \\
     Maintainability & Ease of future application change and patching. & Enables systematic replacement of evolving inference models. \\
     Portability & Environmental independence for multi-device execution. & Achieved using modern native Android frameworks. \\
     \bottomrule
@@ -97,7 +98,7 @@ The system offers the following features:
 \subsection{Reliability}
 \begin{itemize}
     \item The top-level API services shall have an availability target of 99.9\% during key regional harvesting months.
-    \item The system shall include graceful degradation, switching over to the Hargreaves protocol, which uses local historical temperatures, in the case of NASA POWER API unavailability.
+    \item The system shall include graceful degradation, switching over to the Hargreaves-Samani equation, which needs only temperatures, when humidity, wind or radiation inputs are unavailable, and serving the last saved data when a weather service is unreachable.
 \end{itemize}
 
 \subsection{Security}
@@ -111,10 +112,10 @@ The system offers the following features:
 \begin{enumerate}
     \item The Policymaker possesses internet connectivity initially to accommodate application download and primary agricultural data synchronization.
     \item The deployment environment consists of low to mid-range Android smartphones running a minimum OS version of Android 8.0.
-    \item Continuous and un-throttled availability of the external NASA POWER API data payloads is granted during query cycles.
-    \item Key government and public sources like PAMRA and AMIS will persistently offer stable historic market pricing for the core commodities in Punjab.
+    \item The NASA POWER and Open-Meteo services remain available for the weather data the system draws on.
+    \item AMIS Punjab continues to publish daily mandi prices for the covered commodities.
     \item The Policymaker exhibits a high level of digital and analytical literacy required to manipulate touchscreen interfaces and interpret data.
-    \item Data pulled via longitude and latitude coordinate boundaries from NASA matches the respective farm's atmospheric microclimate with minimal deviation.
+    \item Weather at the district centroid is representative of conditions across the district.
 \end{enumerate}
 
 \section{Use Cases}
@@ -163,7 +164,7 @@ The system offers the following features:
     \hline
     \textbf{Summary} & Input localized metrics to receive ranked crop suggestions. \\
     \hline
-    \textbf{Pre-Conditions} & The device possesses network authority to fetch NASA POWER parameters. \\
+    \textbf{Pre-Conditions} & The district's climate normals are available from the server (or saved on the device). \\
     \hline
     \textbf{Post-Conditions} & Screen enumerates recommended crops by descending score. \\
     \hline
@@ -205,12 +206,12 @@ The system offers the following features:
     \hline
     \textbf{Actor Action} & \textbf{System Response} \\
     \hline
-    1. Taps on Irrigation module & 2. Validates crop and parses NASA POWER weather objects \\
+    1. Taps on Irrigation module & 2. Validates crop and loads the district's 7-day weather forecast \\
     3. Confirms operation & 4. Resolves Penman-Monteith equation and produces the calendar \\
     \hline
     \multicolumn{2}{|c|}{\textbf{Alternative Flow}} \\
     \hline
-    \multicolumn{2}{|p{0.95\linewidth}|}{4a. Unreachable NASA endpoints systematically divert calculation pathways to utilize local historical extrema variables against the Hargreaves method.} \\
+    \multicolumn{2}{|p{0.95\linewidth}|}{4a. If humidity, wind or radiation is missing from the forecast, the schedule is computed with the Hargreaves-Samani method from daily temperature extremes.} \\
     \hline
   \end{tabular}
 \end{table}
@@ -289,24 +290,24 @@ The system offers the following features:
     \hline
     \textbf{Actors} & Policymaker \\
     \hline
-    \textbf{Summary} & Transitions application terminology formats into standard English representations. \\
+    \textbf{Summary} & The Policymaker sets English as the interface language preference. \\
     \hline
-    \textbf{Pre-Conditions} & Preloaded typography assets exist inside the host bundle. \\
+    \textbf{Pre-Conditions} & The Policymaker is signed in. \\
     \hline
-    \textbf{Post-Conditions} & Total systematic transition of interface architecture text boundaries. \\
+    \textbf{Post-Conditions} & The preference is stored in the profile and the interface is shown in English, left to right. \\
     \hline
-    \textbf{Special Requirements} & Responsive Right-to-Left (RTL) matrix manipulation logic. \\
+    \textbf{Special Requirements} & The preference follows the Policymaker to any device they sign in on. \\
     \hline
     \multicolumn{2}{|c|}{\textbf{Basic Flow}} \\
     \hline
     \textbf{Actor Action} & \textbf{System Response} \\
     \hline
-    1. Chooses specific language toggle & 2. Injects configuration flags across rendering states \\
-    & 3. Restarts navigational layout matrix aligned LTR in English \\
+    1. Opens Settings, then Language, and selects English & 2. Shows a preview of the interface in the chosen language \\
+    & 3. Saves the preference to the profile on the server \\
     \hline
     \multicolumn{2}{|c|}{\textbf{Alternative Flow}} \\
     \hline
-    \multicolumn{2}{|p{0.95\linewidth}|}{3a. In circumstances lacking explicitly translated keys, the rendering module conservatively inherits standard icon-driven or English fallbacks to prohibit blank rendering zones.} \\
+    \multicolumn{2}{|p{0.95\linewidth}|}{3a. If the device is offline, the preference is kept on the device and sent with the next profile update.} \\
     \hline
   \end{tabular}
 \end{table}
@@ -330,9 +331,9 @@ The software components of the KisaanMadad system have been selected to balance 
     Mobile Frontend & Jetpack Compose & Employs an efficient native Android foundation producing an artifact optimally structured for rural settings~\cite{khan2023cross}. \\
     Backend API & FastAPI (Python) & Asynchronous lightweight Python framework explicitly resolving overhead latency bridging native ML execution environments~\cite{patel2023fastapi}. \\
     Price Forecasting Model & CNN-LSTM & Deep learning algorithms effectively surpassing traditional methods corresponding to high-volatility agricultural modeling sequences~\cite{habib2021price, ahmed2022lstm}. \\
-    Irrigation Module & FAO-56 + NASA POWER API & Integrating undisputed international standards~\cite{allen1998crop} reinforced by verified reanalysis parameters~\cite{silva2022nasapower}. \\
-    Database & PostgreSQL & Relational rigidity perfectly handling complex indexing essential to aggregate time-series financial information successfully~\cite{singh2021agridb}. \\
-    ML Model Serving & TensorFlow Lite & Condenses complex models to minimal proportions necessary for executing localized offline inferences natively~\cite{patel2023fastapi}. \\
+    Irrigation Module & FAO-56 + Open-Meteo forecast + NASA POWER & International standard method~\cite{allen1998crop} applied to the coming week's forecast, with NASA POWER records for climate normals~\cite{silva2022nasapower}. \\
+    Database & PostgreSQL (SQLite in development) via SQLAlchemy & Relational storage for accounts, alert rules, notifications and expenses~\cite{singh2021agridb}. \\
+    ML Model Serving & PyTorch and scikit-learn, served by FastAPI & Models run on the server and are precomputed per mandi, so forecasts are fast on any device and can be retrained without an app release~\cite{patel2023fastapi}. \\
     Language Support & Android Resource Framework + Standard English typography & Crucial for delivering clear analytical insights to administrative policymakers~\cite{raza2021urduui}. \\
     \bottomrule
   \end{tabular}
@@ -387,159 +388,32 @@ This section presents the initial wireframe designs of the core interactive scre
 \section{Database Design}
 
 \subsection{ER Diagram}
-The relational database schema of KisaanMadad is centred on the \textbf{Policymaker} entity as the primary pivot. A single Policymaker may be associated with multiple active \textbf{Crop} records, reflecting different commodities under management. Each Crop is linked to daily \textbf{MandiPrice} records (historical wholesale prices) and to \textbf{IrrigationSchedule} records (computed weekly water requirements). The \textbf{WeatherData} entity is populated asynchronously from the NASA POWER API and referenced by IrrigationSchedule calculations. Financial entities, namely \textbf{LoanRecord} and \textbf{ExpenseRecord}, maintain a many-to-one relationship back to the originating Policymaker.
+The relational schema is centred on the \textbf{Policymaker} entity. A Policymaker signs in through \textbf{OtpRequest} records (one per emailed code) and holds \textbf{RefreshToken} records for signed-in devices. Each Policymaker owns \textbf{AlertRule} records (price alert rules for a commodity at a mandi), \textbf{Notification} records (alerts triggered by those rules) and \textbf{Expense} records (the expense tracker). Mandi prices are not stored per user: the cleaned \textbf{MandiPrice} archive is shared by all users and loaded into memory by the backend, and AlertRule and Notification records refer to it by commodity and mandi.
 
-\begin{figure}[p]
+\begin{figure}[htbp]
   \centering
   \begin{tikzpicture}[
-      scale=0.58, transform shape,
-      entity/.style={rectangle, draw=black!80, very thick, minimum width=3.4cm, minimum height=1.1cm, align=center, fill=blue!6, font=\normalsize\bfseries},
-      attr/.style={ellipse, draw=black!70, thin, minimum width=2cm, minimum height=0.55cm, align=center, font=\footnotesize, fill=white},
-      key/.style={ellipse, draw=black!70, thin, minimum width=2cm, minimum height=0.55cm, align=center, font=\footnotesize, fill=yellow!12},
-      rel/.style={diamond, draw=black!80, thick, aspect=2.2, minimum width=2.2cm, align=center, fill=green!8, font=\footnotesize\itshape},
-      every edge/.style={draw, thick, black!70}
+      scale=0.85, transform shape,
+      entity/.style={rectangle split, rectangle split parts=2, draw=black!80, very thick, align=left, fill=white, font=\footnotesize, rectangle split part fill={blue!10, white}},
+      rel/.style={-{stealth}, thick},
+      card/.style={font=\scriptsize}
     ]
-
-    % =====================================================================
-    % POLICYMAKER  (top-centre)
-    % =====================================================================
-    \node[entity] (pm) at (0,0) {Policymaker};
-    % --- attributes (fan upward / sides) ---
-    \node[key]  (pm1) at (-5,  2.2) {\underline{policymaker\_id}};
-    \node[attr] (pm2) at (-2.5,2.8) {name};
-    \node[attr] (pm3) at ( 0,  3.2) {phone\_number};
-    \node[attr] (pm4) at ( 2.5,2.8) {location\_lat};
-    \node[attr] (pm5) at ( 5,  2.2) {location\_long};
-    \node[attr] (pm6) at (-5,  0.9) {farm\_size};
-    \node[attr] (pm7) at ( 5,  0.9) {pref\_language};
-    \foreach \i in {1,...,7}{ \draw (pm) -- (pm\i); }
-
-    % =====================================================================
-    % CROP  (left of centre, row 2)
-    % =====================================================================
-    \node[entity] (crop) at (-8,-5) {Crop};
-    \node[key]  (cr1) at (-12.5,-3.5) {\underline{crop\_id}};
-    \node[attr] (cr2) at (-10.5,-3.2) {crop\_name};
-    \node[attr] (cr3) at (-10.5,-6.5) {Kc\_value};
-    \node[attr] (cr4) at (-12.5,-6.2) {season};
-    \node[attr] (cr5) at (-12.5,-4.8) {plant\_date};
-    \foreach \i in {1,...,5}{ \draw (crop) -- (cr\i); }
-
-    % =====================================================================
-    % MANDIPRICE  (below Crop, row 3)
-    % =====================================================================
-    \node[entity] (mp) at (-8,-11) {MandiPrice};
-    \node[key]  (mp1) at (-12.5, -9.5) {\underline{price\_id}};
-    \node[attr] (mp2) at (-12.5,-10.5) {crop\_name};
-    \node[attr] (mp3) at (-12.5,-11.5) {mandi\_loc};
-    \node[attr] (mp4) at (-12.5,-12.5) {record\_date};
-    \node[attr] (mp5) at (-10.5,-13.2) {min\_price};
-    \node[attr] (mp6) at (-8,   -13.8) {max\_price};
-    \node[attr] (mp7) at (-5.5, -13.2) {avg\_price};
-    \foreach \i in {1,...,7}{ \draw (mp) -- (mp\i); }
-
-    % =====================================================================
-    % IRRIGATIONSCHEDULE  (centre, row 2)
-    % =====================================================================
-    \node[entity] (irr) at (0,-5) {IrrigationSchedule};
-    \node[attr] (ir1) at (-2.6, -3.8) {ETc\_value};
-    \node[key]  (ir2) at ( 2.6, -3.8) {\underline{sched\_id}};
-    \node[attr] (ir3) at ( 3.2, -5.0) {ET0\_value};
-    \node[attr] (ir4) at (-2.6, -6.2) {water\_volume};
-    \node[attr] (ir5) at ( 2.6, -6.2) {schedule\_date};
-    \node[attr] (ir6) at (-3.2, -5.0) {status};
-    \foreach \i in {1,...,6}{ \draw (irr) -- (ir\i); }
-
-    % =====================================================================
-    % WEATHERDATA  (below IrrigationSchedule, row 3)
-    % =====================================================================
-    \node[entity] (wd) at (0,-11) {WeatherData};
-    \node[key]  (wd1) at (-3.5,-9.5) {\underline{weather\_id}};
-    \node[attr] (wd2) at (-1.5,-9.2) {latitude};
-    \node[attr] (wd3) at ( 1.5,-9.2) {longitude};
-    \node[attr] (wd4) at ( 3.5,-9.5) {record\_date};
-    \node[attr] (wd5) at (-3.5,-12.8) {temp\_max};
-    \node[attr] (wd6) at (-1.5,-13.2) {temp\_min};
-    \node[attr] (wd7) at ( 1.5,-13.2) {solar\_radiation};
-    \node[attr] (wd8) at ( 3.5,-12.8) {precipitation};
-    \node[attr] (wd9) at ( 0,-13.8)   {wind\_speed};
-    \foreach \i in {1,...,9}{ \draw (wd) -- (wd\i); }
-
-    % =====================================================================
-    % LOANRECORD  (right of centre, row 2)
-    % =====================================================================
-    \node[entity] (lr) at (8,-5) {LoanRecord};
-    \node[key]  (lr1) at (12.5,-3.5) {\underline{loan\_id}};
-    \node[attr] (lr2) at (10.5,-3.2) {principal};
-    \node[attr] (lr3) at (10.5,-6.5) {interest\_rate};
-    \node[attr] (lr4) at (12.5,-6.2) {tenure\_months};
-    \node[attr] (lr5) at (12.5,-4.8) {EMI};
-    \node[attr] (lr6) at (8,-3.0) {created\_at};
-    \foreach \i in {1,...,6}{ \draw (lr) -- (lr\i); }
-
-    % =====================================================================
-    % EXPENSERECORD  (right of centre, row 3)
-    % =====================================================================
-    \node[entity] (er) at (8,-11) {ExpenseRecord};
-    \node[key]  (er1) at (12.5,-9.5) {\underline{expense\_id}};
-    \node[attr] (er2) at (12.5,-10.5) {category};
-    \node[attr] (er3) at (12.5,-11.5) {amount};
-    \node[attr] (er4) at (10.5,-12.8) {description};
-    \node[attr] (er5) at (8,-13.2) {record\_date};
-    \foreach \i in {1,...,5}{ \draw (er) -- (er\i); }
-
-    % =====================================================================
-    %  R E L A T I O N S H I P S   (diamonds + cardinality)
-    % =====================================================================
-
-    % --- Policymaker  --Manages-->  Crop ---
-    \node[rel] (r1) at (-4,-2.5) {Manages};
-    \draw (pm)   -- node[above left,  font=\footnotesize] {1} (r1);
-    \draw (r1)   -- node[below left,  font=\footnotesize] {N} (crop);
-
-    % --- Policymaker  --Generates-->  IrrigationSchedule ---
-    \node[rel] (r2) at (0,-2.5) {Generates};
-    \draw (pm)  -- node[right, font=\footnotesize, pos=0.25] {1} (r2);
-    \draw (r2)  -- node[right, font=\footnotesize, pos=0.75] {N} (irr);
-
-    % --- Policymaker  --Applies-->  LoanRecord ---
-    \node[rel] (r3) at (4,-2.5) {Applies};
-    \draw (pm)  -- node[above right, font=\footnotesize] {1} (r3);
-    \draw (r3)  -- node[below right, font=\footnotesize] {N} (lr);
-
-    % --- Policymaker  --Tracks-->  ExpenseRecord ---
-    \node[rel] (r4) at (8,-8) {Tracks};
-    \draw (lr)  -- node[right, font=\footnotesize, pos=0.25] {} (r4);
-    \draw (r4)  -- node[right, font=\footnotesize, pos=0.75] {} (er);
-    % Direct link from PM to ExpenseRecord via line
-    \begin{scope}[on background layer]
-        \draw[thick, black!70] (pm.east) -- ++(1.5,0) |- node[above right, font=\footnotesize, pos=0.85] {N} (r4);
-    \end{scope}
-    \node[font=\footnotesize, above right] at (1.5, -0.05) {1};
-
-    % --- Crop  --Records-->  MandiPrice ---
-    \node[rel] (r5) at (-8,-8) {Records};
-    \draw (crop) -- node[right, font=\footnotesize, pos=0.25] {1} (r5);
-    \draw (r5)   -- node[right, font=\footnotesize, pos=0.75] {N} (mp);
-
-    % --- IrrigationSchedule  --References-->  WeatherData ---
-    \node[rel] (r6) at (0,-8) {References};
-    \draw (irr) -- node[right, font=\footnotesize, pos=0.25] {N} (r6);
-    \draw (r6)  -- node[right, font=\footnotesize, pos=0.75] {1} (wd);
-
-    % =====================================================================
-    %  L E G E N D
-    % =====================================================================
-    \begin{scope}[shift={(-12.5,-16)}]
-      \node[font=\footnotesize\bfseries, anchor=west] at (0,0) {Legend:};
-      \node[entity, minimum width=1.6cm, minimum height=0.6cm, font=\tiny\bfseries]  (le) at (2.5,0) {Entity};
-      \node[key, minimum width=1.6cm, minimum height=0.5cm, font=\tiny]              (lk) at (5.5,0) {\underline{Primary Key}};
-      \node[attr, minimum width=1.6cm, minimum height=0.5cm, font=\tiny]             (la) at (8.5,0) {Attribute};
-      \node[rel, minimum width=1.6cm, aspect=2.2, font=\tiny\itshape]               (lr2) at (12,0) {Relationship};
-    \end{scope}
-
+    \node[entity] (pm) at (0,0) {\textbf{Policymaker}\nodepart{two}\underline{policymaker\_id} : UUID\\ email : VARCHAR(254)\\ name, designation, department\\ district\_id, jurisdiction\_ha\\ pref\_language, share\_location\\ consent\_accepted\_at};
+    \node[entity] (otp) at (-6,2.2) {\textbf{OtpRequest}\nodepart{two}\underline{request\_id}\\ email, code\_hash\\ expires\_at, attempts, consumed};
+    \node[entity] (rt) at (-6,-1.6) {\textbf{RefreshToken}\nodepart{two}\underline{token\_hash}\\ policymaker\_id (FK)\\ expires\_at, revoked};
+    \node[entity] (ar) at (6,2.4) {\textbf{AlertRule}\nodepart{two}\underline{rule\_id}\\ policymaker\_id (FK)\\ commodity, mandi\_id, kind\\ threshold\_pct, enabled};
+    \node[entity] (nt) at (6,-1.6) {\textbf{Notification}\nodepart{two}\underline{notification\_id}\\ policymaker\_id (FK), rule\_id\\ title, body, report\_date\\ dedupe\_key, read};
+    \node[entity] (ex) at (0,-4.4) {\textbf{Expense}\nodepart{two}\underline{expense\_id}\\ policymaker\_id (FK)\\ category, amount\_pkr\\ note, spent\_on};
+    \node[entity] (mp) at (6,-5.2) {\textbf{MandiPrice} (archive)\nodepart{two}date, market\_slug, commodity\_slug\\ fqp (PKR per 100 kg), fqp\_source\\ correction, needs\_review};
+    \draw[rel] (pm) -- node[card, above, pos=0.25] {1} node[card, above, pos=0.8] {*} (rt);
+    \draw[rel, dashed] (otp) -- node[card, above, sloped] {verifies email} (pm);
+    \draw[rel] (pm) -- node[card, above, pos=0.25] {1} node[card, above, pos=0.8] {*} (ar);
+    \draw[rel] (pm) -- node[card, above, pos=0.25] {1} node[card, above, pos=0.8] {*} (nt);
+    \draw[rel] (ar) -- node[card, right, pos=0.2] {1} node[card, right, pos=0.8] {*} (nt);
+    \draw[rel] (pm) -- node[card, right, pos=0.2] {1} node[card, right, pos=0.8] {*} (ex);
+    \draw[rel, dashed] (nt) -- node[card, right] {refers to} (mp);
   \end{tikzpicture}
-  \caption{Entity-Relationship (ER) Diagram for the database schema.}
+  \caption{Entity-Relationship (ER) diagram of the KisaanMadad database and price archive.}
   \label{fig:er_diagram}
 \end{figure}
 
@@ -553,32 +427,35 @@ The relational database schema of KisaanMadad is centred on the \textbf{Policyma
     \toprule
     \textbf{Attribute} & \textbf{Data Type} & \textbf{Constraints} & \textbf{Description} \\
     \midrule
-    policymaker\_id & UUID & PRIMARY KEY & Distinct internal account token \\
-    phone\_number & VARCHAR(15) & UNIQUE, NOT NULL & Formatted active MSISDN string \\
-    name & VARCHAR(100) & - & Alphabetical title sequence \\
-    location\_lat & FLOAT & - & GPS geographic latitude parameter \\
-    location\_long & FLOAT & - & GPS geographic longitude parameter \\
-    farm\_size & DECIMAL(5,2) & $> 0$ & Quantitative acreage domain \\
-    pref\_language & VARCHAR(10) & DEFAULT 'UR' & Selected locale (UR/EN) \\
+    policymaker\_id & VARCHAR(36) & PRIMARY KEY & UUID of the account \\
+    email & VARCHAR(254) & UNIQUE, NOT NULL & Sign-in address for one-time codes \\
+    name & VARCHAR(120) & - & Full name \\
+    designation & VARCHAR(100) & - & Job title \\
+    department & VARCHAR(150) & - & Organisation \\
+    district\_id & VARCHAR(64) & - & District of jurisdiction \\
+    jurisdiction\_ha & FLOAT & $> 0$ & Area of jurisdiction in hectares \\
+    pref\_language & VARCHAR(2) & DEFAULT 'en' & Interface language preference \\
+    share\_location & BOOLEAN & DEFAULT false & Use device location for weather \\
+    consent\_accepted\_at & TIMESTAMP & - & When consent to store personal data was given \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \begin{table}[htbp]
   \centering
-  \caption{Data Dictionary: MandiPrice Entity}
+  \caption{Data Dictionary: MandiPrice archive record}
   \label{tab:dict_mandi_table}
   \begin{tabular}{@{}p{0.2\linewidth} p{0.2\linewidth} p{0.25\linewidth} p{0.25\linewidth}@{}}
     \toprule
     \textbf{Attribute} & \textbf{Data Type} & \textbf{Constraints} & \textbf{Description} \\
     \midrule
-    price\_id & SERIAL & PRIMARY KEY & Index sequential reference \\
-    crop\_name & VARCHAR(50) & NOT NULL & Textual specific commodity \\
-    mandi\_loc & VARCHAR(100) & NOT NULL & Active geographic trading zone \\
-    record\_date & DATE & NOT NULL & Historical archival chronological stamp \\
-    min\_price & DECIMAL(8,2) & - & Lowest formulated boundary mark \\
-    max\_price & DECIMAL(8,2) & - & Highest formulated boundary mark \\
-    avg\_price & DECIMAL(8,2) & NOT NULL & Arithmetic aggregated trading index \\
+    date & DATE & NOT NULL & Report date \\
+    market\_slug & TEXT & NOT NULL & Mandi identifier \\
+    commodity\_slug & TEXT & NOT NULL & AMIS commodity label \\
+    fqp & DECIMAL & $> 0$ & Fair-quality price, PKR per 100 kg (after repair) \\
+    fqp\_source & DECIMAL & - & Price as published by AMIS \\
+    correction & TEXT & - & Type of entry slip repaired, if any \\
+    needs\_review & BOOLEAN & - & Excluded from analysis, with the reason \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -593,9 +470,9 @@ The relational database schema of KisaanMadad is centred on the \textbf{Policyma
     \toprule
     \textbf{Risk} & \textbf{Type} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Mitigation Strategy} \\
     \midrule
-    NASA POWER API downtime & Technical & Medium & High & Retain fallback methods mirroring the Hargreaves protocol executing independently over cached averages. \\
-    PAMRA data gaps & Data & High & Medium & Design processing mechanisms configured to resolve non-sequential blanks via structural interpolation matrices. \\
-    Low model accuracy on unseen crops & Technical & Low & High & Compartmentalize core forecasting implementations directly prioritizing solely wheat, cotton, and rice structures initially. \\
+    Weather service downtime & Technical & Medium & High & Serve the last saved weather; fall back to the Hargreaves-Samani equation when inputs are missing. \\
+    AMIS reporting gaps and entry errors & Data & High & Medium & Repair provable entry slips, exclude unexplained outliers, never interpolate; offer forecasts only where recent reports are frequent enough. \\
+    Low model accuracy & Technical & Medium & High & Serve a model only where it beats simple baselines on held-out data, and show each forecast's tested accuracy as a confidence rating. \\
     Low-end device performance friction & Technical & Medium & Medium & Aggressively compile Jetpack Compose UI modules utilizing lightweight parameters and substitute heavy inferences onto server tiers where viable. \\
     Policymaker resistance to new platforms & Business & High & High & Maintain rigid conformity enforcing comprehensive analytical visual cues natively. \\
     Intermittent connectivity loops & Technical & High & High & Develop encompassing asynchronous cache engines isolating application operations from rigid dependency on connection states. \\

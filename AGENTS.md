@@ -17,7 +17,7 @@ Deliverable 2/
 
 **Rules:**
 
-- All writing happens in `main.tex` only.
+- Front matter and chapters 1–2 are in `main.tex`; later chapters are separate `.tex` files included from it (Chapter3_Draft, chapter4, Chapter5_Draft, Chapter6_Draft, Chapter7, Chapter8_UserManual, Chapter10).
 - Never modify `FastFyp.cls`. Understand it; use it.
 - All new figures must be placed inside `Figures/` before referencing them.
 - All citations must be added to `fypbib.bib` in BibTeX format before use.
@@ -56,20 +56,18 @@ Use these verified facts and figures (all cited in the proposal) when writing th
 
 ---
 
-## 4. System Modules (Scope)
+## 4. System Modules (Scope) — as built (final report, Nov 2026)
 
-The system targets **Punjab, Pakistan** and focuses on **wheat, cotton, and rice**.
+The system targets **Punjab, Pakistan**: wheat, cotton and rice, plus **tomato and onion** for price forecasting.
 
-| Module                    | Core Technique                                                                            | Data Sources                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Price Forecasting**     | Probabilistic ML (CNN-LSTM, Prophet, ARIMA benchmarks)                                    | PAMRA & AMIS daily mandi prices 2018–2023                           |
-| **Crop Recommendation**   | Multi-criteria scoring (weather, market proximity, planting schedule, water availability) | NASA POWER API, FAO crop calendars                                  |
-| **Irrigation Scheduling** | FAO-56 Penman-Monteith ET₀; Hargreaves fallback                                           | NASA POWER API (solar radiation, temp, precip), FAO Kc coefficients |
-| **Financial Planning**    | Rule-based calculators                                                                    | User input + crop revenue models                                    |
+| Module | Core Technique | Data Sources |
+| --- | --- | --- |
+| **Price Forecasting** | Next-market-day CNN-LSTM (served for tomato/onion; last-price persistence for grains), 1/3/6/12-month outlook (gradient boosting / seasonal norm), 80% ranges, High/Medium/Low confidence, price alerts | AMIS Punjab daily prices 2010–2026 (sanitized, refreshed daily), NASA POWER |
+| **Crop Recommendation** | Additive MCDM score | NASA POWER 1991–2020 season normals, FAO crop calendars, nearest-mandi distance |
+| **Irrigation Scheduling** | FAO-56 Penman-Monteith ET₀; Hargreaves fallback | Open-Meteo 7-day forecast |
+| **Financial Planning** | Deterministic calculators; server-stored expenses | User input + latest AMIS mandi rate + outlook scenarios |
 
-**Deployment:** Android/iOS mobile app with **Urdu language support**.
-
----
+**Deployment:** native Android app (Jetpack Compose) + FastAPI backend. English interface; language preference stored in the profile. **PAMRA is not used.** Never report results that were not measured; the real numbers are in `Chapter7.tex` and `../KisaanMadad/docs/modeling.md`.
 
 ## 5. Key Technical Terminology
 
@@ -255,8 +253,8 @@ Explicitly highlight these in Introduction and Conclusion:
 1. **First integrated platform** combining price forecasting + crop recommendation + irrigation + financial planning in a single Pakistani agri-app.
 2. **FAO-56 compliant irrigation** on mobile for resource-constrained farmers with limited connectivity.
 3. **Financial planning tools** (loan calculator, revenue projection, expense tracker) — absent in all reviewed existing solutions.
-4. **Localised data** — built on PAMRA/AMIS mandi data and NASA POWER API, not global commodity exchanges.
-5. **Urdu-first UI** — designed for farmers with low digital literacy.
+4. **Localised data** — built on AMIS mandi data and NASA POWER, not global commodity exchanges; every forecast states how reliable it is.
+5. **English analytical interface** for policymakers.
 
 ---
 

@@ -1,0 +1,119 @@
+% === CHAPTER 8: User Manual ===
+\chapter{User Manual}
+
+This chapter explains how to install KisaanMadad and use each of its modules. It is written for agricultural policymakers and administrators, the intended users, and for the administrator who runs the backend service. Screens referred to here are shown in this chapter and in Figures~\ref{fig:impl_prices} and~\ref{fig:impl_modules}.
+
+\section{Installation and Set-up}
+
+\subsection{Backend Service (Administrator)}
+The backend requires Python 3.11 or later. From the repository root:
+\begin{enumerate}
+  \item Install the dependencies, download and clean the AMIS price archive and the NASA POWER weather record, and train the models:
+\begin{verbatim}
+python -m pip install -r requirements.txt
+python scripts/fetch_amis_history.py
+python scripts/fetch_amis_history.py --scope vegetables
+python scripts/clean_amis_history.py
+python scripts/fetch_nasa_power.py
+python scripts/train_forecaster.py
+python scripts/train_outlook.py
+\end{verbatim}
+  \item Copy \texttt{.env.example} to \texttt{.env} and set \texttt{KISAANMADAD\_JWT\_SECRET} and, to email sign-in codes, the SMTP settings. For deployment, set \texttt{KISAANMADAD\_DATABASE\_URL} to a PostgreSQL database.
+  \item Start the service; add a certificate to serve over HTTPS:
+\begin{verbatim}
+uvicorn kisaanmadad.api:app --host 0.0.0.0 --port 8000 \
+    --ssl-keyfile key.pem --ssl-certfile cert.pem
+\end{verbatim}
+\end{enumerate}
+Once running, the service downloads the latest AMIS reports every 24 hours, re-cleans the archive, reloads it and checks every user's price alerts. The status and the date of the newest report are available at \texttt{/health}.
+
+\subsection{Mobile Application}
+Install the KisaanMadad APK on an Android phone running Android 8.0 or later. When the app first opens it asks for permission to send notifications; allow it to receive price alerts.
+
+\section{Signing In}
+\begin{enumerate}
+  \item Swipe through the introduction or tap \textbf{Skip}.
+  \item Enter your official email address and tap \textbf{Send OTP}. A 6-digit code is emailed to you; it expires after 5 minutes, and a new code can be requested after 45 seconds.
+  \item Enter the code and tap \textbf{Verify \& continue}.
+  \item The first time, complete your profile: name, designation, department, district, area of jurisdiction and preferred language. Tick the consent box and tap \textbf{Create profile}. Your profile is stored on the server, so it is restored when you sign in on another device.
+\end{enumerate}
+
+\section{Home}
+The Home screen (Figure~\ref{fig:impl_modules}) shows today's weather and 7-day outlook for your district, the last 30 days of rain and temperature against normal, the latest price and 6-month change for each crop at the nearest mandi (Market pulse), this week's irrigation need, the best-suited crops for the Rabi season, and a financial snapshot. The bell icon opens your notifications; the gear icon opens Settings.
+
+\section{Mandi Prices}
+Open \textbf{Forecast} from the bottom bar (Figure~\ref{fig:impl_prices}).
+\begin{enumerate}
+  \item Choose a crop (wheat, cotton, rice, tomato or onion). The mandi nearest your district is selected; choose another from the \textbf{Mandi} list. Mandis marked ``history only'' have not reported often enough recently to be forecast.
+  \item Choose the period: 1 month, 6 months or 1 year. The summary card, the key figures (latest price, change, rank in Punjab, how often the price repeats) and the chart update.
+  \item Tap the chart to read any day's price. Reports that AMIS published with an entry error are shown in red and are not used; repaired reports show their published value.
+  \item \textbf{Next market day} shows the expected price, the chance that it stays the same, the range it is likely to move within, and \textbf{How sure is this?}: a High, Medium or Low confidence rating with the tested accuracy and any cautions (for example, an old or unconfirmed latest report).
+  \item \textbf{Months ahead} shows the expected price and likely range 1, 3, 6 and 12 months ahead, each with a confidence badge, against a typical year.
+  \item \textbf{What this means} lists advice: your nearest mandi, any better price nearby, how the price compares with Punjab, what happened from this date in past years, and weather in the growing areas. Tapping an advice card that names another mandi switches to it.
+  \item \textbf{Mandis near your district} lists all reporting mandis, nearest first or by price.
+\end{enumerate}
+
+\section{Price Alerts}
+Tap the bell icon on the Mandi Prices screen (Figure~\ref{fig:man_alerts}).
+\begin{enumerate}
+  \item Tap \textbf{Add alert rule}, choose the crop and mandi, and choose the trigger: \textbf{Rise} or \textbf{Fall} by at least the chosen percentage within 30 days, or \textbf{Unusual} for a price outside the range expected for it. Tap \textbf{Save alert}.
+  \item The rule is checked against the latest reports at once and after every daily price update. Triggered alerts appear under \textbf{Recently triggered} and in Notifications, and the phone shows a notification. The app checks in the background every 6 hours by default (change this in Settings).
+  \item Use a rule's switch to pause it, or the bin icon to delete it.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.3\linewidth]{Figures/impl_alerts.png}\hspace{0.04\linewidth}
+  \begin{minipage}[b]{0.5\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{Figures/impl_alert_notification.png}\\[2ex]
+  \end{minipage}
+  \caption{Price alerts: an active rule and a triggered alert (left), and the notification on the phone (right).}
+  \label{fig:man_alerts}
+\end{figure}
+
+\section{Crop Advisor}
+Open \textbf{Crops}. Choose the district, season (Rabi or Kharif), target sowing month, land area and canal or groundwater availability, then tap \textbf{Run suitability analysis}. Under \textbf{What matters most} you can change the weight given to temperature, water, market demand and sowing time. The screen shows the district's climate normals, the top recommendation with its four criterion scores and projected output, and all crops ranked. Tap a crop for its criteria breakdown, crop calendar, water balance and revenue at today's mandi rate.
+
+\section{Irrigation Planner}
+Open \textbf{Irrigation}. Choose the crop, growth stage, command area, irrigation method and canal discharge. The planner shows the water needed over the next 7 days, how much rain will help, the number of irrigation events and the hours of canal flow, and a day-by-day schedule from the district's weather forecast.
+
+\section{Financial Planner}
+Open \textbf{Finance}.
+\begin{itemize}
+  \item \textbf{Revenue}: choose the crop and reference mandi, the cultivated area and expected yield. The mandi rate is the latest AMIS report unless you type a rate. Price scenarios show revenue at the low, expected and high prices of the 3-month outlook.
+  \item \textbf{Expenses}: tap \textbf{Add expense}, choose a category, enter the amount and a description, and tap \textbf{Save expense}. Entries are saved to your account; delete one with the bin icon.
+  \item \textbf{Summary}: net profit, gross margin, cost-to-revenue ratio, break-even price and cost per acre.
+  \item \textbf{Loan}: set the principal, annual interest rate and tenure, or pick a preset (ZTBL, Kissan Package, commercial), to see the monthly instalment, total interest and repayment split.
+\end{itemize}
+
+\section{Settings, Offline Use and Sign-out}
+Tap the gear icon on Home (Figure~\ref{fig:man_settings}).
+\begin{itemize}
+  \item \textbf{Price alert notifications} turns phone notifications on or off; \textbf{Alert check interval} cycles between every 6, 12 and 24 hours.
+  \item \textbf{Offline mode} makes the app use saved data only. Without it, the app still switches to saved data automatically when the server cannot be reached, and shows a banner saying so.
+  \item \textbf{Data sources \& cache} shows when data were last synchronised, the date of the latest AMIS report and the space used by saved data. \textbf{Sync now} refreshes alerts, expenses, weather, prices and crop inputs; \textbf{Clear saved data} deletes the offline copy.
+  \item \textbf{Language} sets the interface language preference; the edit icon on the profile card updates your profile; \textbf{Sign out} ends the session on this device.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.3\linewidth]{Figures/manual_settings.png}\hfill
+  \includegraphics[width=0.3\linewidth]{Figures/manual_sync.png}\hfill
+  \includegraphics[width=0.3\linewidth]{Figures/impl_offline.png}
+  \caption{Settings (left), Data \& sync (centre), and the Mandi Prices screen served from saved data while the server is unreachable (right).}
+  \label{fig:man_settings}
+\end{figure}
+
+\section{Troubleshooting}
+\begin{itemize}
+  \item \textbf{``Can't reach the server -- showing saved data''}: check the connection; the app refreshes automatically when the server is reachable again.
+  \item \textbf{No forecast for a mandi}: the mandi has not reported often enough recently. Choose another mandi; its history remains available.
+  \item \textbf{Low confidence}: the forecast's past accuracy for this crop and horizon is limited, or a caution applies; treat the range, not the single number, as the forecast.
+  \item \textbf{No sign-in code}: check the spam folder, wait 45 seconds and request a new code.
+\end{itemize}
+
+\section{Conclusion}
+This chapter has described how to set up the KisaanMadad service and app and how to use each module: price history, forecasts and alerts, crop recommendation, irrigation scheduling and financial planning, together with the settings for notifications and offline use.
+
+% === END CHAPTER 8 ===

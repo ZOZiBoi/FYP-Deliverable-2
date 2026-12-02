@@ -1,65 +1,653 @@
 % === CHAPTER 7: Implementation and Test Cases ===
 \chapter{Implementation and Test Cases}
 
-This chapter outlines the implementation of the KisaanMadad integrated decision-support system for agricultural policymakers in Punjab, Pakistan. It also describes the test scenarios performed to validate the system for accuracy, reliability, and efficiency in macroeconomic planning scenarios.
+This chapter describes how KisaanMadad was built and how it was tested. The first part covers the platform, the data pipeline, the algorithms behind each module and the mobile application, with the figures each component produces on real data. The main implementation decisions and their reasons are summarised at the end of the first part. The second part describes the test cases: automated unit and integration tests, manual system tests on an Android emulator, and held-out accuracy tests of the forecasting models. It ends with the test metrics, the defect log and a traceability matrix from requirements to test cases. All results in this chapter come from the system as it ran on 15 November 2026.
 
-\section{Implementation Details}
+\section{Implementation}
 
-\subsection{Technology Stack}
-The solution is based on a modern technology stack designed to deliver complex analytical insights:
+\subsection{Development Platform and Tools}
+KisaanMadad is split into a Python backend that holds the data and the models and a native Android client. Table~\ref{tab:impl_stack} lists the technologies used and why each was chosen.
+
+\begin{table}[H]
+  \centering
+  \caption{Implementation platform and libraries}
+  \label{tab:impl_stack}
+  \begin{tabular}{|p{0.22\linewidth}|p{0.3\linewidth}|p{0.38\linewidth}|}
+    \hline
+    \textbf{Component} & \textbf{Technology (version)} & \textbf{Purpose} \\
+    \hline
+    Mobile client & Kotlin 2.0, Jetpack Compose (BOM 2024.10), Android SDK 26--35 & Native Android user interface; runs on Android 8.0 and later \\
+    \hline
+    Networking (client) & OkHttp 4.12, kotlinx.serialization 1.7 & REST calls to the backend; typed JSON models \\
+    \hline
+    Backend API & Python 3.14, FastAPI 0.161, Uvicorn & REST service under \texttt{/api/v1}, request validation, error handling \\
+    \hline
+    Deep learning & PyTorch 2.14 (Apple MPS for training) & CNN-LSTM quantile forecaster \\
+    \hline
+    Machine learning & scikit-learn 1.9 (HistGradientBoostingRegressor) & Gradient-boosted quantile models for the months-ahead outlook \\
+    \hline
+    Data processing & pandas 3.1, NumPy & Cleaning, feature engineering and serving-time feature construction \\
+    \hline
+    Persistence & SQLAlchemy 2.1; SQLite (development), PostgreSQL (deployment) & Users, sign-in codes, refresh tokens, alert rules, notifications and expenses \\
+    \hline
+    Background work (client) & AndroidX WorkManager 2.9 & Periodic price-alert checks and phone notifications \\
+    \hline
+    Authentication & PyJWT (HS256), SMTP & Email one-time password and JSON Web Tokens \\
+    \hline
+    Testing & pytest, FastAPI TestClient, Android emulator (Pixel 8, Android 16) & Automated unit and integration tests; manual system tests \\
+    \hline
+  \end{tabular}
+\end{table}
+
+PyTorch was chosen for the CNN-LSTM because it trains on the team's Apple hardware (MPS) without extra set-up. Because the models are served by the backend, no on-device model format is needed.
+
+\subsection{System Components as Built}
+The system follows the three-tier architecture of Chapter 6. Every price, forecast and piece of advice comes from the backend, so a model can be retrained without releasing a new app; the irrigation, crop and finance calculations run on the device from inputs that the backend supplies. The backend loads the cleaned price archive and the trained models into memory at start-up, refreshes the last 60 days of weather from NASA POWER, and precomputes the next-report forecast for every mandi it can forecast (194 commodity--mandi series on 15 November 2026). Three external sources are used:
 \begin{itemize}
-    \item Jetpack Compose is used to develop a mobile-first, English-language analytical application that runs natively on Android.
-    \item A Python-based FastAPI server efficiently manages machine learning inferences and external API calls.
-    \item PostgreSQL is employed for reliable relational data storage, including historical mandi prices and policymaker information.
-    \item TensorFlow and Keras form the foundation of the CNN-LSTM price forecasting architecture.
+  \item \textbf{AMIS Punjab} (Agriculture Marketing Information Service) for daily mandi prices. The public report viewer is downloaded year by year; no API key is required.
+  \item \textbf{NASA POWER} for daily observed weather (temperature, humidity, corrected precipitation) at the centroids of the app's districts, from 1991 to the present.
+  \item \textbf{Open-Meteo} for the 7-day weather forecast per district, because NASA POWER publishes observations only, a few days late.
 \end{itemize}
+Mandi coordinates, which AMIS does not publish, were looked up once with OpenStreetMap Nominatim and stored in a reviewed reference file; they power the nearest-mandi advice and distances.
 
-\subsection{Module Implementation}
-\subsubsection{Price Forecasting Module}
-The price forecasting module was implemented using a hybrid CNN-LSTM network. Historical data from PAMRA and AMIS (2018--2023) was preprocessed, normalised, and passed through 1D-CNN layers to capture market volatility features. These features were then fed into LSTM layers to produce 30-day probabilistic forecasts with confidence intervals, providing policymakers with forward-looking economic intelligence.
+A background job in the API process keeps the data current. Every 24 hours (and at start-up if the archive is more than a day old) it downloads the current year's AMIS exports for grains and vegetables, re-runs the sanitizer, builds a new in-memory price store with fresh weather and forecasts, swaps it in, and evaluates every user's price alert rules against the new reports. The previous store keeps serving until the new one is ready, so a failed download never interrupts the service. One full cycle took about 5.5 minutes on 15 November 2026.
 
-\subsubsection{Crop Recommendation Module}
-The crop recommendation engine was developed as a Multi-Criteria Decision Making (MCDM) algorithm. It makes HTTP REST calls to the NASA POWER API to retrieve live solar radiation and precipitation data. These values are weighted against FAO crop calendars to produce a ranked suitability score for regional crop planning.
+\subsection{Price Data Acquisition and Sanitization}
+The archive covers 1 January 2010 -- 15 November 2026. AMIS is the single price source because it publishes a downloadable daily history for every reporting mandi, which allows a long history and yearly backtests. Tomato and onion were added to the three field crops because they move 15--30\% a month and therefore test the forecasting models far more than wheat or rice, whose prices often stay unchanged for days.
 
-\subsubsection{Irrigation Scheduling Module}
-The irrigation module implements the FAO-56 Penman-Monteith standard. The backend dynamically calculates reference evapotranspiration ($ET_0$). In cases where complete meteorological data is unavailable, a programmatic fallback to the Hargreaves equation was adopted, ensuring continuous and stable operation.
+AMIS prices are typed in by hand at each market committee, and the archive contains entry slips such as an extra zero or a price entered per 40 kg instead of per 100 kg. A deterministic sanitizer (Algorithm~\ref{alg:sanitize}) repairs a price only when a known slip explains it and the repaired value agrees with independent references; it never invents a price, and every changed row keeps its published value and a reason.
 
-\section{Test Cases}
+\begin{algorithm}[H]
+  \caption{AMIS price sanitization}
+  \label{alg:sanitize}
+  \KwIn{Daily AMIS reports per mandi and commodity}
+  \KwOut{Clean reports; repaired and excluded reports with reasons}
+  Remove exact duplicates; keep the newest download of each year\;
+  Record explicit ``NA'' prices separately; they never enter the models\;
+  \ForEach{report $p$}{
+    References: the mandi's own neighbouring reports, and the same-day median across Punjab\;
+    \If{$p$ is far from both references}{
+      \eIf{some factor $f \in \{10, 0.1, 100, 0.01, 2.5\}$ brings $f \cdot p$ close to both references}{
+        replace $p$ by $f \cdot p$; store the published value and the slip type\;
+      }{
+        \If{$p$ deviates sharply from stable surroundings}{mark $p$ excluded, with the reason\;}
+      }
+    }
+  }
+  For perishables, exclude only moves of 60\% or more against both references, so a real province-wide jump is kept\;
+  Never interpolate: days AMIS did not report stay missing\;
+\end{algorithm}
 
-To validate the structural integrity and predictive accuracy of KisaanMadad, a comprehensive suite of test cases was executed.
+Table~\ref{tab:impl_sanitize} shows the effect on the archive. About 0.2\% of reports were changed. Fresh potato was downloaded but is not modelled: from July to October AMIS reports it at two price levels about three times apart, which look like stored and new-crop potato under one label and cannot be separated by any cleaning rule.
 
-\subsection{Unit Testing}
-Unit tests were designed to isolate and verify the correctness of individual programmatic functions.
-\begin{table}[htbp]
+\begin{table}[H]
   \centering
-  \caption{Sample Unit Test Cases}
-  \begin{tabular}{|p{0.1\linewidth}|p{0.3\linewidth}|p{0.3\linewidth}|p{0.15\linewidth}|}
+  \caption{Cleaned AMIS archive, 1 January 2010 -- 15 November 2026}
+  \label{tab:impl_sanitize}
+  \begin{tabular}{|l|r|r|r|}
     \hline
-    \textbf{Test ID} & \textbf{Description} & \textbf{Expected Output} & \textbf{Status} \\
+    \textbf{Crop} & \textbf{Clean reports} & \textbf{Repaired} & \textbf{Excluded} \\
     \hline
-    UT-01 & Validate NASA POWER API JSON payload parsing for valid coordinates. & Returns normalized dictionary of solar radiation and temperature. & Passed \\
+    Wheat & 106,832 & 140 & 212 \\
+    Cotton (phutti) & 27,010 & 687 & 48 \\
+    Rice (all AMIS rice and paddy labels) & 412,981 & 649 & 811 \\
+    Tomato & 363,228 & 540 & 591 \\
+    Onion & 364,965 & 258 & 306 \\
+    Potato (archived, not modelled) & 322,790 & 664 & 1,108 \\
     \hline
-    UT-02 & Verify Hargreaves fallback execution when humidity parameter is null. & Computes $ET_0$ using only min/max temperature vectors. & Passed \\
-    \hline
-    UT-03 & Test MCDM scoring function with negative precipitation weights. & Raises ValueError exception gracefully. & Passed \\
+    \textbf{Total} (136 mandis, 14 commodity labels) & \textbf{1,597,806} & \textbf{2,938} & \textbf{3,076} \\
     \hline
   \end{tabular}
 \end{table}
 
-\subsection{Integration Testing}
-Integration testing verified that the Jetpack Compose frontend accurately communicates with the FastAPI backend and that ML tensors are correctly serialized.
-\begin{table}[htbp]
+Repairs by type: 995 single prices and 1,014 prices in whole months entered per 40 kg, and 929 decimal slips ($\times 0.1$, $\times 10$, $\times 100$). Exclusions: 1,436 isolated deviations, 535 gross deviations and 1,105 reports in months whose level was implausible. A further 374,991 source rows carried no price and were recorded but not used.
+
+\subsection{Next Market Day Forecast (CNN-LSTM)}\label{sec:impl_nextday}
+AMIS reports are irregular: a mandi may report daily for a month and then skip a week. The forecaster therefore predicts the \emph{next AMIS report} for a mandi, usually the next market day, and the months ahead are handled by a separate outlook model (Section~\ref{sec:impl_outlook}).
+
+\textbf{Inputs.} For each forecast the model reads the mandi's last 20 reports as a sequence: each report's log price relative to the latest one, and the gap in days between reports. Two variants add information from the rest of Punjab: a cross-market price index channel and five static features (Punjab-wide change over 1 and 7 days, the mandi's 7-day move against Punjab, its price level relative to other mandis, and how many mandis reported), and a further variant adds four NASA POWER weather anomalies for the crop's growing belt, measured against the 1991--2009 normal. Weather windows end five days before the forecast date, matching NASA POWER's publication delay, so the model never uses weather that would not yet have been published.
+
+\textbf{Network.} Two 1-D convolution layers (16 filters, kernel 3) feed an LSTM with 32 hidden units. Its final state is joined with learned embeddings of the mandi (8 values), the commodity (6) and the crop (3), a day-of-year encoding and the static features, and a small fully connected head outputs the 10th, 50th and 90th percentiles of the next report's log change. One pooled model is trained across all mandis and commodities, using the quantile (pinball) loss
+\begin{equation}\label{eq:pinball}
+  L_q(y, \hat{y}_q) = \max\bigl(q\,(y - \hat{y}_q),\; (q - 1)\,(y - \hat{y}_q)\bigr), \qquad q \in \{0.1, 0.5, 0.9\}.
+\end{equation}
+
+\textbf{Training, selection and testing.} Training is split by time so that the published accuracy comes from reports no decision has seen:
+\begin{enumerate}
+  \item Stage A trains on reports before 2025 (1,103,851 samples) and uses 2025 (84,097 samples) for early stopping, for choosing between the CNN-LSTM variants and last-price persistence, and for interval calibration. A variant is served for a crop only if the one-sided 95\% bootstrap lower bound of its error improvement over persistence is above zero.
+  \item Stage B refits on everything before 2026 and is scored on January--October 2026 (60,854 samples). These are the figures the app shows.
+  \item Stage C refits the chosen variants on all reports for serving.
+\end{enumerate}
+The 80\% interval is calibrated with conformalized quantile regression (CQR): the p10--p90 band is widened or narrowed by a per-crop margin $m$ chosen on 2025 so that 80\% of actual reports fall inside, i.e.\ the served range is $[\hat{y}_{0.1} e^{-m},\ \hat{y}_{0.9} e^{m}]$ in price terms.
+
+\textbf{Result.} Table~\ref{tab:impl_nextday} shows the 2026 test. The CNN-LSTM with other mandis and weather is served for tomato and onion; for the field crops no variant beat persistence by a significant margin, so the last price is served with a calibrated range. Because 44--89\% of field-crop reports repeat the previous price, the app also shows how often the price stays unchanged and the range that held 80\% of actual moves.
+
+\begin{table}[H]
   \centering
-  \caption{Sample Integration Test Cases}
-  \begin{tabular}{|p{0.1\linewidth}|p{0.3\linewidth}|p{0.3\linewidth}|p{0.15\linewidth}|}
+  \caption{Next market day forecast on the untouched January--October 2026 test (error per 40 kg)}
+  \label{tab:impl_nextday}
+  \begin{tabular}{|l|r|r|r|l|r|}
     \hline
-    \textbf{Test ID} & \textbf{Description} & \textbf{Expected Output} & \textbf{Status} \\
+    \textbf{Series} & \textbf{Test reports} & \textbf{Persistence} & \textbf{Best CNN-LSTM} & \textbf{Served} & \textbf{Range held} \\
     \hline
-    IT-01 & End-to-end price forecast request from mobile UI to CNN-LSTM inference and back. & UI accurately renders a 30-day forecast chart with confidence intervals. & Passed \\
-    \hline
-    IT-02 & User registration data flow from Jetpack Compose client to PostgreSQL database. & Policymaker profile securely inserted into the database with UUID. & Passed \\
+    Wheat & 4,245 & Rs 42.1 (1.11\%) & Rs 43.4 (1.14\%) & Persistence & 81.8\% \\
+    Cotton & 553 & Rs 172.9 (2.06\%) & Rs 173.3 (2.06\%) & Persistence & 84.3\% \\
+    Rice basmati & 4,326 & Rs 31.5 (0.27\%) & Rs 34.5 (0.29\%) & Persistence & 88.9\% \\
+    Tomato & 19,876 & Rs 258.9 (7.01\%) & Rs 247.8 (6.71\%) & CNN-LSTM & 82.3\% \\
+    Onion & 20,065 & Rs 121.3 (3.88\%) & Rs 120.4 (3.85\%) & CNN-LSTM & 82.6\% \\
     \hline
   \end{tabular}
 \end{table}
+
+\subsection{Months-Ahead Outlook}\label{sec:impl_outlook}
+The outlook forecasts the price 1, 3, 6 and 12 months after the latest report, as a median with an 80\% range, for each mandi. Seven candidates are compared: persistence; the \emph{seasonal norm} (what the crop's price did over the same horizon from the same calendar month in earlier years); gradient-boosted quantile regression on the mandi's own price changes over 7--365 days, with and without the Punjab index and climate and FAO-56 water-balance inputs; and a CNN-LSTM over 52 weekly steps.
+
+\textbf{Backtest and selection.} For each year from 2019 to 2025, every candidate is trained only on data whose targets were known before that year and is scored on that year. A model is served for a crop and horizon only if it beats the better of persistence and the seasonal norm with a 95\% year-bootstrap lower bound above zero; otherwise the better baseline is served. The served range is widened by a CQR margin from the backtest.
+
+\textbf{Limit on extreme medians.} The first tomato release forecast Rs 12,230 per 40 kg for Lahore 12 months ahead (+292\%), above any October median on record (Rs 7,280). A guard now keeps a model's median inside the seasonal norm's 10th--90th percentile for the same crop, origin month and horizon:
+\begin{equation}\label{eq:guard}
+  \hat{y}_{0.5} \leftarrow \min\bigl(\max(\hat{y}_{0.5},\ s_{0.1}),\ s_{0.9}\bigr),
+\end{equation}
+where $s_{0.1}$ and $s_{0.9}$ are the seasonal-norm percentiles; the range is widened to contain the median. The backtest applies the same guard, so the published errors include it.
+
+\textbf{Result.} Tomato is the only crop where a model beats both baselines at every horizon (Table~\ref{tab:impl_outlook}); it reads where a mandi sits in tomato's boom-and-bust cycle from the last year of prices, which the calendar-based norm cannot. Rice at 1 month also serves a model. Everywhere else the seasonal norm or persistence is served, and climate inputs made the models worse in almost every case.
+
+\begin{table}[H]
+  \centering
+  \caption{Tomato months-ahead outlook, yearly backtest 2019--2025}
+  \label{tab:impl_outlook}
+  \small
+  \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    \textbf{Horizon} & \textbf{Gain} & \textbf{95\% lower bound} & \textbf{Model error} & \textbf{Seasonal norm error} & \textbf{Persistence error} \\
+    \hline
+    1 month & +7.1\% & +1.8\% & 44\% & 48\% & 54\% \\
+    3 months & +14.3\% & +5.4\% & 53\% & 64\% & 83\% \\
+    6 months & +21.3\% & +15.2\% & 63\% & 79\% & 112\% \\
+    12 months & +15.9\% & +4.6\% & 57\% & 68\% & 68\% \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Forecast Confidence Rating}
+An 80\% range alone does not tell a policymaker how far to trust a number: a tomato forecast 6 months ahead and a wheat forecast for tomorrow can both carry ``8 in 10'' ranges while their typical errors differ fifty-fold. Every forecast the API returns therefore carries a confidence rating, shown in the app as High, Medium or Low with one plain sentence (Figure~\ref{fig:impl_prices}). It is computed in two steps:
+\begin{enumerate}
+  \item \textbf{Tested level.} The typical error $e$ of the served method on data it never saw (the 2026 test error for the next report; the backtest mean absolute percentage error for each outlook horizon) sets the starting level: High if $e \le 10\%$, Medium if $e \le 25\%$, Low otherwise. The displayed score is the tested accuracy $100 - e$.
+  \item \textbf{Today's conditions.} Each condition that testing did not cover lowers the level by one step and is listed as a caution: the latest report is more than 7 days old; it jumped 15\% or more and is not yet confirmed by a later report; the usual model could not run and the last price is shown; the mandi reports only every 7 or more days; or the range is more than 1.5 times wider than the average range in testing. For the outlook, a starting report more than 30 days old is the caution.
+\end{enumerate}
+With these rules the next market day is High for all five crops (typical error 0.3--6.7\%), while the months-ahead outlook is High for rice at 1--3 months, Medium to Low for wheat and cotton by 6--12 months, and Low for tomato and onion at every horizon (typical error 26--94\%). The 6-month advice card names the level too, e.g.\ ``Low confidence: 6-month forecasts like this were off by about 63\% on average.''
+
+\subsection{Market Insights}
+The price screen opens with a two-sentence summary and advice cards generated on the server from the price history, the forecasts and the mandi locations: the nearest mandi and any better price within 100 km (with a transport-cost caveat), the mandi's rank among all mandis that reported in the last 14 days, its change against the Punjab median, how prices moved from this date in past years, the 6-month outlook, and belt weather against the normal. Distances are straight-line from the user's district centre. A mandi with too few recent reports is shown as history only, with no forecast.
+
+\subsection{Weather and Irrigation Scheduling}
+The backend serves each district's current weather and 7-day forecast from Open-Meteo, cached per district, and the last 30 observed days from NASA POWER against the 1991--2009 normal. Because NASA POWER has no forecast and publishes days late, the schedule for the coming week uses the Open-Meteo forecast.
+
+The irrigation planner runs on the device. For each forecast day it computes reference evapotranspiration $ET_0$ with the FAO-56 Penman-Monteith equation \cite{allen1998crop}, falling back to Hargreaves-Samani when humidity, wind or solar radiation is missing:
+\begin{align}
+  ET_0 &= \frac{0.408\,\Delta\,(R_n - G) + \gamma\,\dfrac{900}{T + 273}\,u_2\,(e_s - e_a)}{\Delta + \gamma\,(1 + 0.34\,u_2)}, \label{eq:pm}\\
+  ET_0^{\mathrm{HS}} &= 0.0023 \times 0.408\,R_a\,(T + 17.8)\sqrt{T_{\max} - T_{\min}}. \label{eq:hs}
+\end{align}
+Crop water use is $ET_c = K_c \times ET_0$ with FAO-56 crop coefficients by growth stage, and rain above 2 mm counts at 80\% as effective rainfall $P_e$. The soil-water deficit $D$ is tracked day by day; when it reaches the stage's readily available water threshold (10--24 mm), an irrigation of depth $D$ is scheduled. The gross volume and canal running time are
+\begin{equation}\label{eq:irrig}
+  V = \frac{10\,D\,A}{\eta}\ \text{m}^3, \qquad t = \frac{V}{101.94\,Q}\ \text{hours},
+\end{equation}
+for command area $A$ in hectares, application efficiency $\eta$ (60\% for basin flooding to 90\% for drip) and canal discharge $Q$ in cusecs.
+
+\subsection{Crop Recommendation}
+The crop advisor ranks eight candidate crops of the chosen season with the additive multi-criteria score of Chapter 5,
+\begin{equation}\label{eq:mcdm}
+  S_c = 100\,(\alpha W_T + \beta W_P + \gamma W_M + \delta W_D), \qquad \alpha + \beta + \gamma + \delta = 1,
+\end{equation}
+where $W_T$ is thermal suitability against the crop's optimum range, $W_P$ the ratio of available water (seasonal rain plus canal supply) to the crop's need, $W_M$ market demand blended with distance to the nearest mandi, and $W_D$ the fit of the planned sowing month to the FAO crop calendar. The default weights are 0.30, 0.30, 0.25 and 0.15, and the user can change them. The temperature and rainfall inputs are the district's NASA POWER season normals for 1991--2020 (Rabi: November--April; Kharif: May--October), computed by the backend from the daily record, and the market distance is the straight-line distance from the district centre to the nearest mandi reporting to AMIS. For Faisalabad the Rabi normal is 19.0\textdegree C with 97 mm of rain. The scoring itself runs on the device.
+
+\subsection{Financial Planning}
+The loan calculator computes the equated monthly instalment and a yearly amortisation schedule,
+\begin{equation}\label{eq:emi}
+  \mathrm{EMI} = P\,\frac{r(1 + r)^n}{(1 + r)^n - 1},
+\end{equation}
+with principal $P$, monthly rate $r$ and $n$ months, and offers preset rates for ZTBL, the Kissan Package and commercial loans. The revenue planner computes revenue as yield (tonnes) $\times$ 25 maunds per tonne $\times$ the mandi rate per 40 kg, and net profit and gross margin against the expense tracker. The mandi rate is the latest AMIS report at the chosen mandi (the nearest reporting mandi by default), and the price scenarios use the low, expected and high prices of the 3-month outlook for that mandi. Expense entries are stored on the server for each user, so they persist across devices; all calculations run on the device and keep working offline from saved data.
+
+\subsection{Authentication and Profile}
+Sign-in uses an \textbf{email} one-time password, which needs no SMS gateway and suits officials who sign in with an official address. A sign-in proceeds as follows:
+\begin{enumerate}
+  \item The app sends the email address; the server creates a request with a random 6-digit code, stores only an HMAC-SHA256 hash of it, and emails the code (or prints it in the server log in development). A new code can be requested after 45 seconds, at most 5 per hour.
+  \item The user enters the code. It expires after 5 minutes and allows 5 wrong attempts; comparison is constant-time.
+  \item On success the server issues a 60-minute JWT access token and a 30-day refresh token. Refresh tokens are stored hashed and rotated on every use, so a stolen token can be used only once.
+  \item New users complete a profile (name, designation, department, district, area of jurisdiction, language) and must tick a consent box before any personal data is stored.
+\end{enumerate}
+Profile changes, including the language preference, are saved to the server, so the profile is restored on any device the user signs in on.
+
+\subsection{Price Alerts and Notifications}
+A policymaker creates alert rules for a commodity at a mandi. Rules are stored on the server and evaluated there against the cleaned history:
+\begin{itemize}
+  \item \textbf{Rise / fall:} the latest report is compared with the report nearest 30 days earlier (it must be 20--45 days earlier); the rule triggers when the change reaches the chosen threshold.
+  \item \textbf{Unusual price:} the next-report forecast is recomputed from the reports before the latest one; the rule triggers when the latest report falls outside that forecast's 80\% range.
+\end{itemize}
+Each rule triggers at most once per report date; the de-duplication key combines the rule's identifier, its creation time and the report date. Rules are evaluated after every daily data refresh and whenever the app requests its notifications. On the device, a WorkManager job runs every 6 hours by default (6, 12 or 24, chosen in Settings) while the phone is connected, and also when the app opens; it fetches new alerts and shows each one once as an Android notification.
+
+\subsection{Offline Use}
+Every successful GET response is saved on the device under a hash of its request address. If the server cannot be reached, or the user has switched on offline mode, the saved copy is served and a banner states that saved data is shown and when the app last synchronised. The Data \& sync screen shows the date of the latest AMIS report and the space used, re-downloads all screens on request (\emph{Sync now}) and can clear the saved data.
+
+\subsection{Mobile Application}
+The Android app has five tabs: Home, Forecast (Mandi Prices), Crops, Irrigation and Finance. Figure~\ref{fig:impl_prices} shows the Mandi Prices module on tomato at Faisalabad, and Figure~\ref{fig:impl_modules} the other modules. Model names, method labels and formulas are kept off the screens: the app shows prices, ranges, confidence and plain advice, and the technical detail stays in this report.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.31\linewidth]{Figures/impl_prices_history.png}\hfill
+  \includegraphics[width=0.31\linewidth]{Figures/impl_next_day_confidence.png}\hfill
+  \includegraphics[width=0.31\linewidth]{Figures/impl_months_ahead.png}
+  \caption{Mandi Prices (tomato, Faisalabad, 15 Nov 2026). Left: summary, key figures and 6-month history with the next-report forecast. Centre: next market day forecast with its confidence rating. Right: 1--12 month outlook with a confidence badge per horizon.}
+  \label{fig:impl_prices}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.235\linewidth]{Figures/impl_home.png}\hfill
+  \includegraphics[width=0.235\linewidth]{Figures/impl_irrigation.png}\hfill
+  \includegraphics[width=0.235\linewidth]{Figures/impl_crops.png}\hfill
+  \includegraphics[width=0.235\linewidth]{Figures/impl_finance_revenue.png}
+  \caption{Home with live district weather and market pulse; irrigation planner for wheat; crop advisor with NASA POWER season normals; revenue planner at the latest AMIS rate with 3-month price scenarios.}
+  \label{fig:impl_modules}
+\end{figure}
+
+\subsection{Key Implementation Decisions}
+Table~\ref{tab:impl_changes} summarises the main decisions taken during implementation, the alternatives considered and the reasons.
+
+\begin{table}[H]
+  \centering
+  \caption{Key implementation decisions}
+  \label{tab:impl_changes}
+  \begin{tabular}{|p{0.25\linewidth}|p{0.27\linewidth}|p{0.38\linewidth}|}
+    \hline
+    \textbf{Decision} & \textbf{Alternative considered} & \textbf{Reason} \\
+    \hline
+    Next-report forecast plus 1/3/6/12-month outlook & A single 30-day forecast & AMIS reports are irregular; each horizon is tested separately and served by the method that proved best \\
+    \hline
+    AMIS 2010--2026 as the single price source & Combining several sources over a shorter period & AMIS publishes a downloadable daily history; a longer history allows yearly backtests \\
+    \hline
+    Add tomato and onion & Field crops only & Volatile crops are where forecasting adds most value \\
+    \hline
+    Serve models only where they beat baselines & Always serve the deep-learning model & On held-out data the CNN-LSTM did not beat the last price for the field crops \\
+    \hline
+    Open-Meteo forecast for irrigation & NASA POWER only & NASA POWER has no forecast and publishes late \\
+    \hline
+    Email one-time password & SMS one-time password & No SMS gateway needed \\
+    \hline
+    Confidence rating with every forecast & Intervals only & Intervals alone do not show how reliable a forecast is \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Test Case Design and Description}
+Testing was carried out at four levels, all against the same data snapshot (AMIS through 15 November 2026, NASA POWER through 12 November 2026):
+\begin{itemize}
+  \item \textbf{Unit tests} (pytest) for the sanitizer, feature construction, outlook guard, confidence rules, alert rules, climate normals and advice wording, using small synthetic series with known answers.
+  \item \textbf{Integration tests} (pytest with FastAPI's TestClient) that sign in through the real OTP flow and call every price, alert, notification, expense and climate endpoint against the full cleaned archive and the trained models, using a temporary database.
+  \item \textbf{System tests}, executed by hand on a Pixel 8 Android emulator (Android 16) connected to the backend, plus direct API calls for error paths and response times. Calculated outputs were checked by hand.
+  \item \textbf{Model accuracy tests}: the held-out 2026 test and the 2019--2025 yearly backtest of Sections~\ref{sec:impl_nextday} and~\ref{sec:impl_outlook}.
+\end{itemize}
+Common attributes of all test cases: the backend runs locally with a fixed JWT secret and no SMTP server (OTP codes are read from the server log); the app is a debug build pointing at the host machine; the price data are git-ignored and must be downloaded and cleaned before the integration tests run, otherwise those tests are skipped. Test case IDs are TC-$n$ for the detailed cases below, MT-$n$ for manual system tests and AT for the automated suite.
+
+% ---------- detailed test cases (template format) ----------
+\newcommand{\tcrow}[2]{\textbf{#1} & \multicolumn{3}{p{\dimexpr0.69\linewidth+4\tabcolsep\relax}|}{#2} \\ \hline}
+\newcommand{\tcstep}[3]{\multicolumn{1}{|c|}{#1} & #2 & \multicolumn{2}{p{\dimexpr0.37\linewidth+2\tabcolsep\relax}|}{#3} \\ \hline}
+
+\begin{table}[H]
+\caption{Test case TC-01: Email OTP sign-in and profile set-up}
+\label{tab:tc01}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{User Management -- Authentication}} \\ \hline
+\textbf{Test Case ID:} & TC-01 & \textbf{QA Test Engineer:} & Zoraiz Anwar \\ \hline
+\textbf{Test case Version:} & 1.0 & \textbf{Reviewed By:} & Naail Rayaan \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & Set Up Policymaker Profile \\ \hline
+\tcrow{Objective:}{Verify that a new user can sign in with an emailed one-time password, that wrong or early requests are refused, and that a profile is created only with consent.}
+\tcrow{Product / Ver / Module:}{KisaanMadad 1.1.0 -- auth service and Android sign-in screens}
+\tcrow{Environment:}{Local backend (no SMTP; code printed in log); Pixel 8 emulator}
+\tcrow{Pre-Requisite:}{Backend running; app installed; email not yet registered}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Enter officer@example.com, tap Send OTP}{Code issued; app moves to ``Verify your email'' (step 2 of 3) with a 45 s resend timer}
+\tcstep{2}{Request a second code within 45 s (API)}{429 \texttt{OTP\_RESEND\_TOO\_SOON}, retry after 45 s}
+\tcstep{3}{Submit 000000 as the code (API)}{400 \texttt{OTP\_INVALID}, 4 attempts remaining}
+\tcstep{4}{Enter the correct code, tap Verify}{Tokens issued; profile set-up (step 3 of 3) opens}
+\tcstep{5}{Enter name, tick consent, tap Create profile}{Home opens: ``Assalam-o-Alaikum, Test Officer'', Faisalabad district}
+\tcstep{6}{Call a price endpoint without a token (API)}{401 Unauthorized}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} also covered by automated test \texttt{test\_price\_routes\_require\_auth}.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-02: Next market day forecast with interval and confidence}
+\label{tab:tc02}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Price Forecasting -- Next market day}} \\ \hline
+\textbf{Test Case ID:} & TC-02 & \textbf{QA Test Engineer:} & Naail Rayaan \\ \hline
+\textbf{Test case Version:} & 2.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & View Price Forecast \\ \hline
+\tcrow{Revision History:}{v1.0 (23 Oct 2026) checked median and range only; v2.0 adds the confidence rating.}
+\tcrow{Objective:}{Verify that the forecast is ordered (lower $\le$ median $\le$ upper), carries tested accuracy and a confidence rating, and is shown on the Mandi Prices screen.}
+\tcrow{Product / Ver / Module:}{\texttt{GET /forecasts}; Mandi Prices screen}
+\tcrow{Environment:}{Local backend with weather refreshed; Pixel 8 emulator; signed in (TC-01)}
+\tcrow{Pre-Requisite:}{Tomato reported at Faisalabad within the last 2 days}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Open Forecast tab, select Tomato}{Nearest forecastable mandi (Faisalabad, 1.2 km) selected; history chart with 30-day average and next-report marker}
+\tcstep{2}{Scroll to Next market day}{Rs 7,409 (+0.1\%); 32\% chance of same price; if it moves, Rs 6,382--8,581}
+\tcstep{3}{Read the confidence panel}{``High confidence'', 93\% tested accuracy; ``off by about 6.7\% on average; 8 in 10 actual prices fell inside the range''; no cautions}
+\tcstep{4}{Call \texttt{/forecasts} for wheat, cotton, rice (automated)}{lower $\le$ median $\le$ upper; coverage in (0, 1]; level in \{high, medium, low\}; score 0--100}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} tested accuracy 93\% = 100 $-$ 6.7\% 2026 test error of the served model.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-03: Months-ahead outlook stays within past experience}
+\label{tab:tc03}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Price Forecasting -- Months-ahead outlook}} \\ \hline
+\textbf{Test Case ID:} & TC-03 & \textbf{QA Test Engineer:} & Ali Anzal \\ \hline
+\textbf{Test case Version:} & 2.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & View Price Forecast \\ \hline
+\tcrow{Revision History:}{v1.0 failed on 23 Oct 2026: tomato at Lahore 12 months ahead was Rs 12,230 (+292\%), above any October median on record (defect D-01). v2.0 retests after the median guard (Eq.~\ref{eq:guard}).}
+\tcrow{Objective:}{Verify four horizons are returned, each median lies within the seasonal norm's 10th--90th percentile, and each horizon carries a confidence rating.}
+\tcrow{Product / Ver / Module:}{\texttt{GET /outlook}; Months ahead card}
+\tcrow{Environment:}{Retrained \texttt{outlook.joblib}; local backend; emulator}
+\tcrow{Pre-Requisite:}{Outlook model retrained with the guard}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Request tomato outlook for Lahore}{1/3/6/12 months: Rs 5,033, 2,962, 1,463, 4,559 from Rs 7,400}
+\tcstep{2}{Compare with Lahore history}{From a November price, tomato fell 65--85\% by May in 10 of 15 years (May 2025--26: Rs 1,220--1,300); recent Novembers Rs 4,000--7,200. All medians within past experience}
+\tcstep{3}{Open Months ahead in the app (Faisalabad)}{Four rows each with a ``Low'' badge; line ``off by 44\% at 1 mo, 53\% at 3 mo, 63\% at 6 mo and 57\% at 12 mo''}
+\tcstep{4}{Run the automated median-guard test (\texttt{test\_guard\_keeps\_\allowbreak model\_median\_\allowbreak within\_seasonal\_band})}{Passed}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} the chart's price axis showed $-64$ at first (D-04); fixed and retested.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed (v2.0)}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-04: Price data sanitization}
+\label{tab:tc04}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Data pipeline -- Sanitizer}} \\ \hline
+\textbf{Test Case ID:} & TC-04 & \textbf{QA Test Engineer:} & Ali Anzal \\ \hline
+\textbf{Test case Version:} & 1.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & View Price Forecast (data source) \\ \hline
+\tcrow{Objective:}{Verify that entry slips are repaired to the true value, unexplained outliers are excluded without inventing a price, and real market moves are kept.}
+\tcrow{Product / Ver / Module:}{\texttt{kisaanmadad/sanitize.py} (20 automated tests)}
+\tcrow{Environment:}{pytest; synthetic series with known true prices}
+\tcrow{Pre-Requisite:}{None}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Insert 40,000 into a series near 4,000}{Repaired to 4,000 as decimal slip $\times$0.1; published value kept}
+\tcstep{2}{Insert 1,600 (per 40 kg) into a series near 4,000}{Repaired to 4,000 as a per-40 kg entry}
+\tcstep{3}{Insert one unexplained isolated spike}{Excluded with reason; no replacement value}
+\tcstep{4}{A genuine level shift, and a tomato jump seen across Punjab}{Kept unchanged}
+\tcstep{5}{Clean the full 2010--2026 archive}{2,938 repaired, 3,076 excluded of 1,600,882 (Table~\ref{tab:impl_sanitize})}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} the app marks excluded reports on the chart as ``Entry error, not used''.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-05: Irrigation schedule}
+\label{tab:tc05}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Irrigation Scheduling}} \\ \hline
+\textbf{Test Case ID:} & TC-05 & \textbf{QA Test Engineer:} & Naail Rayaan \\ \hline
+\textbf{Test case Version:} & 1.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & Generate Irrigation Schedule \\ \hline
+\tcrow{Objective:}{Verify a 7-day schedule is produced from the live weather forecast and that volume and canal time follow Eq.~\ref{eq:irrig}.}
+\tcrow{Product / Ver / Module:}{Irrigation planner; \texttt{GET /weather}}
+\tcrow{Environment:}{Emulator; Faisalabad district; weather from Open-Meteo}
+\tcrow{Pre-Requisite:}{Signed in; weather endpoint reachable}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Open Irrigation; wheat, development stage, 12,500 ha, basin 60\%, 450 cusec}{Week from Sun 15 Nov: crop uses 10.7 mm, rain 0.0 mm}
+\tcstep{2}{Read the weekly total}{1 irrigation event, 3.51 M m\textsuperscript{3}, 76.4 h of canal flow}
+\tcstep{3}{Check by hand}{One application of $\approx$16.8 mm: $10 \times 16.8 \times 12{,}500 / 0.6 = 3.51$ M m\textsuperscript{3}; $3.51\text{M} / (101.94 \times 450) = 76.5$ h}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} difference of 0.1 h is rounding of the displayed depth.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-06: Crop recommendation and financial calculators}
+\label{tab:tc06}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Crop Recommendation and Financial Planning}} \\ \hline
+\textbf{Test Case ID:} & TC-06 & \textbf{QA Test Engineer:} & Naail Rayaan \\ \hline
+\textbf{Test case Version:} & 2.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & Get Crop Recommendation; Calculate Loan / Revenue Projection \\ \hline
+\tcrow{Revision History:}{v1.0 failed at step 3: the revenue planner used a placeholder mandi rate (D-05). v2.0 retests after connecting it to the AMIS price service.}
+\tcrow{Objective:}{Verify the suitability score follows Eq.~\ref{eq:mcdm} with NASA POWER inputs, the EMI follows Eq.~\ref{eq:emi}, and revenue, scenarios and margin use live data.}
+\tcrow{Product / Ver / Module:}{Crop advisor; Financial planner}
+\tcrow{Environment:}{Emulator; Faisalabad; Rabi season; default weights}
+\tcrow{Pre-Requisite:}{Signed in}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Open Crops; 1,000 acres, medium water}{Climate inputs 19.0\textdegree C, 97 mm (NASA POWER 1991--2020). Wheat first: 98 (temperature 100, water 98, market 95, timing 100). By hand: $0.30 + 0.296$ $+\,0.238 + 0.15$ $= 0.982$}
+\tcstep{2}{Loan: Rs 2.5 crore, 14.5\%, 36 months}{EMI Rs 860,524; interest Rs 59.8 lac. By hand: Rs 860,524 and Rs 5,978,880}
+\tcstep{3}{Revenue: wheat, Faisalabad, 5,000 acres at 1.65 t/acre}{Rate Rs 5,150 (AMIS report of 15 Nov); revenue Rs 1,062,187,500 $= 8{,}250$ t $\times\,25 \times 5{,}150$; 3-month scenarios at Rs 4,702 / 5,309 / 6,588}
+\tcstep{4}{Add a Rs 1,850,000 seed expense}{Margin 99.8\%: $(106.22 - 0.185)$ $/\,106.22$}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} step 3 first showed Rs 1,062,187,485 because of a float rounding of the yield (D-09); fixed and retested.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed (v2.0)}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-07: Price alert rule and notification}
+\label{tab:tc07}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Price Forecasting -- Alerts}} \\ \hline
+\textbf{Test Case ID:} & TC-07 & \textbf{QA Test Engineer:} & Zoraiz Anwar \\ \hline
+\textbf{Test case Version:} & 1.1 & \textbf{Reviewed By:} & Naail Rayaan \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & View Price Forecast \\ \hline
+\tcrow{Revision History:}{v1.0 failed: the new rule raised no alert (D-08), and the phone showed no notification until the next 6-hour check (D-11). v1.1 retests after both fixes.}
+\tcrow{Objective:}{Verify that a rule is saved, evaluated against the latest reports, listed as triggered, and shown once as an Android notification.}
+\tcrow{Product / Ver / Module:}{Price alerts screen; \texttt{/alerts/rules}, \texttt{/notifications}; AlertWorker}
+\tcrow{Environment:}{Emulator with notifications allowed; local backend}
+\tcrow{Pre-Requisite:}{Signed in; tomato at Faisalabad rose from Rs 4,500 (16 Oct) to Rs 7,400 (15 Nov)}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Add rule: tomato, Faisalabad, rise $\ge$ 10\%}{Rule listed under Active rules (1)}
+\tcstep{2}{Read Recently triggered}{``Tomato up 64\% at Faisalabad: Rs 7,400 per 40 kg on 15 Nov, from Rs 4,500 on 16 Oct''; $7{,}400/4{,}500 - 1 = 64.4\%$}
+\tcstep{3}{Open the notification shade}{KisaanMadad notification with the same title and text (Figure~\ref{fig:man_alerts})}
+\tcstep{4}{Reopen the app}{No duplicate notification}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} automated tests cover thresholds, de-duplication and id reuse.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed (v1.1)}} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Test case TC-08: Offline operation, profile sync and daily refresh}
+\label{tab:tc08}
+\centering\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.32\linewidth}|p{0.17\linewidth}|p{0.2\linewidth}|}
+\hline
+\multicolumn{4}{|c|}{\textbf{Data, Sync and Offline Use}} \\ \hline
+\textbf{Test Case ID:} & TC-08 & \textbf{QA Test Engineer:} & Ali Anzal \\ \hline
+\textbf{Test case Version:} & 1.0 & \textbf{Reviewed By:} & Zoraiz Anwar \\ \hline
+\textbf{Test Date:} & 15 Nov 2026 & \textbf{Use Case Reference(s):} & Set Up Policymaker Profile; View Price Forecast \\ \hline
+\tcrow{Objective:}{Verify that the app keeps working from saved data when the server is down, that the profile follows the user to a new installation, and that the server refreshes AMIS data on its own.}
+\tcrow{Product / Ver / Module:}{Offline cache; \texttt{/me}; daily refresh job}
+\tcrow{Environment:}{Emulator; local backend}
+\tcrow{Pre-Requisite:}{Screens opened once while online}
+\multicolumn{1}{|c|}{\textbf{Step}} & \multicolumn{1}{c|}{\textbf{Execution description}} & \multicolumn{2}{c|}{\textbf{Procedure result}} \\ \hline
+\tcstep{1}{Stop the server; reopen the app}{Banner ``Can't reach the server -- showing saved data''; Home and tomato prices load from the device (Figure~\ref{fig:man_settings})}
+\tcstep{2}{Reinstall the app and sign in again}{Profile restored from the server: Test Officer, Faisalabad, 12,500 ha}
+\tcstep{3}{Change the language preference}{Server profile changes to \texttt{ur}, then back to \texttt{en}}
+\tcstep{4}{Run one refresh cycle}{Downloads 2026 grains and vegetables, re-cleans, reloads (data through 15 Nov), evaluates alerts, prunes old snapshots; 5.5 min}
+\multicolumn{4}{|p{\dimexpr0.84\linewidth+6\tabcolsep\relax}|}{\textbf{Comments:} step 1 first showed a ``Live'' weather label while offline (D-10); fixed and retested.} \\ \hline
+\multicolumn{4}{|c|}{\textbf{Passed}} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Manual System Tests}
+Table~\ref{tab:impl_manual} lists every manual test executed for the final release, including error paths, response times and transport security checked directly against the API. ``Fail, then pass'' marks a test that found a defect, which was fixed and retested.
+
+\begin{table}[H]
+  \centering
+  \caption{Manual system tests, 15 November 2026}
+  \label{tab:impl_manual}
+  \small
+  \begin{tabular}{|l|p{0.34\linewidth}|p{0.36\linewidth}|p{0.1\linewidth}|}
+    \hline
+    \textbf{ID} & \textbf{Test} & \textbf{Observed} & \textbf{Status} \\
+    \hline
+    MT-01 & Sign in with email OTP (TC-01) & Code delivered via log; verified & Pass \\
+    MT-02 & Wrong code rejected & \texttt{OTP\_INVALID}, 4 attempts left & Pass \\
+    MT-03 & Resend before 45 s blocked & \texttt{OTP\_RESEND\_TOO\_SOON} & Pass \\
+    MT-04 & Price call without token & HTTP 401 & Pass \\
+    MT-05 & Profile created only with consent & Home opens after consent & Pass \\
+    MT-06 & Profile restored after reinstall (TC-08) & Name, district and area restored & Pass \\
+    MT-07 & Language preference saved (TC-08) & Server profile \texttt{ur}, then \texttt{en} & Fail, then pass \\
+    MT-08 & Home shows live district weather & 20\textdegree C, clear sky; 30-day rain vs normal & Pass \\
+    MT-09 & Price history and trend chart & 6-month tomato history, 30-day average & Pass \\
+    MT-10 & Next market day confidence (TC-02) & High, 93\% & Pass \\
+    MT-11 & Months-ahead outlook (TC-03) & Four horizons with badges; axis from 0 & Fail, then pass \\
+    MT-12 & 6-month advice states confidence & ``Low confidence \ldots 63\%'' & Pass \\
+    MT-13 & Mandi with no recent reports & Wheat at Multan: \texttt{SERIES\_NOT\_FOUND} & Pass \\
+    MT-14 & Alert rule triggers (TC-07) & ``Tomato up 64\% at Faisalabad'' & Fail, then pass \\
+    MT-15 & Alert shown as phone notification (TC-07) & Notification posted once & Fail, then pass \\
+    MT-16 & Irrigation schedule (TC-05) & 3.51 M m\textsuperscript{3}, 76.4 h; hand check agrees & Pass \\
+    MT-17 & Crop advisor with NASA POWER normals (TC-06) & Wheat 98; hand check agrees & Pass \\
+    MT-18 & Loan EMI (TC-06) & Rs 860,524; hand check agrees & Pass \\
+    MT-19 & Revenue at AMIS rate with scenarios (TC-06) & Rs 5,150; Rs 1,062,187,500 & Fail, then pass \\
+    MT-20 & Expense saved and kept after restart (TC-06) & Entry and margin 99.8\% after restart & Pass \\
+    MT-21 & Server down: saved data shown (TC-08) & Banner; Home and prices load & Fail, then pass \\
+    MT-22 & Sync now and clear saved data & All five steps complete; size shown & Pass \\
+    MT-23 & Daily AMIS refresh cycle (TC-08) & Data through 15 Nov; alerts evaluated & Pass \\
+    MT-24 & Response time under 3 s & Forecast 3 ms, outlook 13 ms, history 12 ms, advice 21 ms; weather 1.52 s first call, 13 ms cached & Pass \\
+    MT-25 & API over HTTPS & TLS 1.3 with a certificate; plain HTTP to the TLS port refused & Pass \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Automated Test Suite}
+The automated suite has 70 test cases (Table~\ref{tab:impl_auto}) and runs in about 9 seconds. The integration tests use the real archive and models with a temporary database, so they also catch problems in the data. On the first run of 15 November, the advice test failed because the archive was 23 days old and no mandi counted as currently reporting, so the nearest-mandi and rank cards had disappeared (D-06); this led to the daily refresh job. Two tests were also corrected: one assumed that some wheat mandi would always be history-only, and one counted notifications without allowing for those left by an earlier test. The final run passed all 70.
+
+\begin{table}[H]
+  \centering
+  \caption{Automated test suite (final run, 15 November 2026)}
+  \label{tab:impl_auto}
+  \small
+  \begin{tabular}{|p{0.2\linewidth}|c|p{0.52\linewidth}|c|}
+    \hline
+    \textbf{File} & \textbf{Cases} & \textbf{What is verified} & \textbf{Passed} \\
+    \hline
+    test\_sanitize & 20 & Slip repair, exclusion without invented values, real moves kept, perishable rules & 20 \\
+    test\_api & 20 & Auth required; history; repaired points; ordered intervals and confidence for all crops; history-only mandis refused; nearest-first sorting; weather; outlook; alert rules, notifications and expenses round trip; recreated rules alert again; district climate normals & 20 \\
+    test\_insights & 11 & Distance formula; rank wording; stale mandis ignored; better-price advice with transport caveat; outlook wording & 11 \\
+    test\_confidence & 5 & Level thresholds; score unaffected by cautions; one step per caution; wide-range rule; plain wording & 5 \\
+    test\_planning & 5 & Rise and fall rules against the report 30 days earlier; no alert without a reference report; unknown crop ignored; season normals & 5 \\
+    test\_outlook & 5 & Features use only the past; target selection; seasonal fallback; median guard & 5 \\
+    test\_features & 4 & Cross-market features use no later reports; weather publication lag; precipitation unit fix & 4 \\
+    \hline
+    \textbf{Total} & \textbf{70} & & \textbf{70} \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Test Metrics}
+Table~\ref{tab:impl_metrics} gives the metrics defined by the template for the final release. A test case counts once: the 70 automated cases and the 25 manual system tests (the detailed cases TC-01 to TC-08 are carried out through the manual tests and the automated suite).
+
+\begin{table}[H]
+  \centering
+  \caption{Test metrics for the final release}
+  \label{tab:impl_metrics}
+  \begin{tabular}{|p{0.3\linewidth}|p{0.6\linewidth}|}
+    \hline
+    \textbf{Metric} & \textbf{Value} \\
+    \hline
+    Number of test cases & 95 (70 automated, 25 manual) \\
+    \hline
+    Number executed & 95 \\
+    \hline
+    Number passed & 95 in the final run \\
+    \hline
+    Number failed & 0 in the final run; 9 on first execution (6 manual; 3 automated: one data problem and two faults in the tests themselves), all fixed and retested \\
+    \hline
+    Test case defect density & Final run: $0 \times 100 / 95 = 0\%$. First execution: $9 \times 100 / 95 = 9.5\%$ \\
+    \hline
+    Test case effectiveness & 12 of the 13 defects in Table~\ref{tab:impl_defects} were found by executing a test case: $12 \times 100 / 13 = 92.3\%$ \\
+    \hline
+    Model accuracy (held-out) & Next market day: 0.27--6.71\% typical error, 80\% ranges held 81.8--88.9\% of actual prices (Table~\ref{tab:impl_nextday}) \\
+    \hline
+    Traceability & Table~\ref{tab:impl_trace} \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Defect log for the final iteration (all fixed)}
+  \label{tab:impl_defects}
+  \small
+  \begin{tabular}{|l|p{0.44\linewidth}|p{0.2\linewidth}|p{0.2\linewidth}|}
+    \hline
+    \textbf{ID} & \textbf{Defect} & \textbf{Found by} & \textbf{Fix} \\
+    \hline
+    D-01 & Tomato 12-month outlook Rs 12,230 (+292\%), beyond any recorded level & TC-03 v1.0 & Median guard; model retrained \\
+    D-02 & Advice endpoint crashed for tomato when building the forecast sentence & API smoke test & Code fix; regression test \\
+    D-03 & Trend card said ``Up 2\%'' while the 6-month change was +81\% & API smoke test & Code fix; regression test \\
+    D-04 & Outlook chart axis showed a negative price & MT-11 & Axis floored at 0 \\
+    D-05 & Revenue planner used a placeholder mandi rate & MT-19 & Latest AMIS rate; outlook scenarios \\
+    D-06 & Price archive was not refreshed automatically & Automated test & Daily refresh job \\
+    D-07 & API tests wrote into the development database & MT-14 & Test database set before import \\
+    D-08 & A recreated alert rule raised no alert (reused rule id) & MT-14 & De-duplication key; regression test \\
+    D-09 & Revenue off by Rs 15 from float rounding of the yield & MT-19 & Yield rounded to 0.01 t \\
+    D-10 & Weather card said ``Live'' while showing saved data & MT-21 & Label follows cache state \\
+    D-11 & Alerts appeared on the phone only at the next 6-hour check & MT-15 & Check also when the app opens \\
+    D-12 & Language choice was not saved to the profile & MT-07 & Saved to the server \\
+    D-13 & Sample notices and alert rules, a simulated sync and two unused settings remained in the app & Code review & Replaced with server data; settings removed \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Requirement IDs number the items of each subsection of Section 4.2 in order: PF (price forecasting), CR (crop recommendation), IS (irrigation scheduling), FP (financial planning) and UM (user management); NFR rows refer to Section 4.4. AT marks the automated suite.
+
+\begin{table}[H]
+  \centering
+  \caption{Traceability matrix: requirements (Sections 4.2 and 4.4) to implementation and tests}
+  \label{tab:impl_trace}
+  \small
+  \begin{tabular}{|p{0.3\linewidth}|p{0.33\linewidth}|p{0.19\linewidth}|p{0.06\linewidth}|}
+    \hline
+    \textbf{Requirement} & \textbf{Implementation} & \textbf{Tests} & \textbf{Status} \\
+    \hline
+    PF-1 Crop and mandi; probabilistic forecast & Next market day and 1--12 month outlook, five crops & TC-02, TC-03, MT-09--11, AT & Met \\
+    PF-2 Historical AMIS data, refreshed & AMIS 2010--2026, sanitized, daily refresh & TC-04, TC-08, MT-23, AT & Met \\
+    PF-3 Range with the median, confidence & 80\% ranges and confidence rating & TC-02, TC-03, MT-10, MT-12 & Met \\
+    PF-4 Alert notifications & Server-evaluated rules; phone notifications & TC-07, MT-14, MT-15, AT & Met \\
+    CR-1 Land, district, season & Crop advisor inputs & TC-06, MT-17 & Met \\
+    CR-2 Seasonal climate from NASA POWER & 1991--2020 season normals & TC-06, MT-17, AT & Met \\
+    CR-3, CR-4 FAO calendars; suitability index & Eq.~\ref{eq:mcdm} & TC-06, MT-17 & Met \\
+    IS-1 Penman-Monteith $ET_0$ & Eqs.~\ref{eq:pm}--\ref{eq:hs} & TC-05, MT-16 & Met \\
+    IS-2 7-day forecast inputs & Open-Meteo forecast per district & TC-05, MT-16, AT & Met \\
+    IS-3, IS-4 $K_c$ by stage; volume and duration & Eq.~\ref{eq:irrig} & TC-05, MT-16 & Met \\
+    FP-1 Loan instalments & Eq.~\ref{eq:emi} & TC-06, MT-18 & Met \\
+    FP-2 Revenue from yield and mandi rate & Latest AMIS rate; outlook scenarios & TC-06, MT-19 & Met \\
+    FP-3 Expense tracker & Server-stored entries & TC-06, MT-20, AT & Met \\
+    FP-4 Gross margin & Summary tab & TC-06, MT-20 & Met \\
+    UM-1 Account with OTP & Email OTP, JWT, rotating refresh tokens & TC-01, MT-01--04, AT & Met \\
+    UM-2 Profile with district and language & Profile screen; language setting & TC-01, MT-05, MT-07 & Met \\
+    UM-3 Local store and cloud sync & Saved responses; profile on server & TC-08, MT-06, MT-21 & Met \\
+    NFR Performance: forecast in 3 s & In-memory serving, warm cache & MT-24 & Met \\
+    NFR Security: consent; TLS & Consent box; HTTPS with a certificate & MT-05, MT-25 & Met \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Conclusion}
+KisaanMadad is implemented as a FastAPI backend serving tested forecasting models over a cleaned 16-year AMIS archive that refreshes itself daily, and a native Android client for prices, alerts, irrigation, crop planning and finance that keeps working from saved data when offline. Each forecast horizon is served by the method that proved best on data it never saw, and every forecast carries a confidence rating derived from that test: the CNN-LSTM is served for the next market day of tomato and onion, and the months-ahead tomato model beats both baselines at every horizon. All 95 test cases pass in the final release, every requirement traces to at least one test, and the 13 defects found during the final iteration were fixed.
 
 % === END CHAPTER 7 ===

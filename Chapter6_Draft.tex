@@ -4,14 +4,15 @@
 This chapter provides an overview of the high-level and low-level architectural design of the KisaanMadad mobile decision-support system. The architectural diagrams depict the structure, subsystem interactions, and data flows needed to meet the project's functional and non-functional requirements. By defining the architecture of the system and explaining how it is realised through domain models and design strategies, this chapter lays down the template for the technical development of the platform.
 
 \section{System Overview}
-KisaanMadad follows a sound client-server architecture designed for low-resource environments in Punjab, Pakistan. The client side of the system is a native Android Jetpack Compose mobile application that supports low-power devices. This mobile client communicates asynchronously with the main backend API built with FastAPI (Python), which acts as the orchestration layer \cite{patel2023fastapi}. The backend is responsible for storing local data in a PostgreSQL relational database \cite{singh2021agridb} and securely communicating with external data providers, mainly the NASA POWER API for weather coordinates \cite{silva2022nasapower} and PAMRA/AMIS for commodity pricing data. The primary goal of the architecture is to reduce bandwidth use and maximise the availability of predictive agricultural models at the edge.
+KisaanMadad follows a client-server architecture designed for low-resource environments in Punjab, Pakistan. The client is a native Android application built with Jetpack Compose. It communicates asynchronously with a backend API built with FastAPI (Python), which acts as the orchestration layer \cite{patel2023fastapi}. The backend holds the cleaned AMIS price archive and the trained forecasting models in memory, stores user accounts, alert rules, notifications and expenses in a relational database (SQLite in development, PostgreSQL in deployment \cite{singh2021agridb}), and communicates with the external data providers: AMIS Punjab for mandi prices, NASA POWER for observed weather \cite{silva2022nasapower}, and Open-Meteo for the weather forecast. Forecasting runs on the server, so models can be retrained without releasing a new app; the agronomic and financial calculators run on the device, and every response the device receives is saved so that the app keeps working without a connection.
 
 \section{Design Considerations}
 
 \subsection{Assumptions and Dependencies}
 \begin{itemize}
-    \item The system assumes that, although the policymaker may operate in offline states, periodic connectivity is available to download mandi data and synchronize the local FAO crop tables.
-    \item Irrigation modelling is reliant on the availability and stability of the NASA POWER API endpoints \cite{silva2022nasapower}.
+    \item The system assumes that, although the policymaker may work offline, periodic connectivity is available to download new mandi prices, forecasts and weather.
+    \item Price data depend on AMIS Punjab continuing to publish its daily reports; the backend downloads them automatically every day.
+    \item Irrigation scheduling depends on the Open-Meteo forecast and the season normals on the NASA POWER archive \cite{silva2022nasapower}.
     \item The software application is explicitly designed for low-resource Android devices commonly used by agricultural policymakers (i.e., devices with $<$ 2GB RAM), requiring aggressive memory management.
 \end{itemize}
 
@@ -19,12 +20,12 @@ KisaanMadad follows a sound client-server architecture designed for low-resource
 \begin{itemize}
     \item Network transmissions are limited to compressed JSON objects and avoid heavy graphical payloads.
     \item The interface constraints require dynamic LTR (Left-to-Right) rendering to support English typography while remaining compatible with localized interaction requirements \cite{raza2021urduui}.
-    \item On-edge inference from CNN-LSTM arrays must complete within reasonable time without excessive battery consumption \cite{ahmed2022lstm}.
+    \item CNN-LSTM inference runs on the server and is precomputed for every mandi at start-up, so a forecast request does not wait for the model and the device spends no battery on it \cite{ahmed2022lstm}.
 \end{itemize}
 
 \subsection{Goals and Guidelines}
 \begin{itemize}
-    \item Critical calculations, such as Hargreaves fallback routing and financial calculators, should not fail when the client is not connected to the server.
+    \item Critical calculations, such as the irrigation schedule with its Hargreaves fallback and the financial calculators, must not fail when the client is not connected to the server.
     \item The underlying FastAPI architecture requires that new ML models and updated FAO guidelines can be integrated into the system without disrupting existing operations.
 \end{itemize}
 
@@ -33,20 +34,37 @@ The software system architecture physically divides functionality into a traditi
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth, keepaspectratio]{Figures/6.1.png}
-  \caption{High-Level System Architecture of KisaanMadad.}
+  \begin{tikzpicture}[
+      box/.style={rectangle, draw=blue!70, fill=blue!8, very thick, minimum width=3.3cm, minimum height=1.3cm, align=center, rounded corners, font=\small},
+      core/.style={rectangle, draw=magenta!80, fill=magenta!12, very thick, minimum width=3.9cm, minimum height=1.9cm, align=center, rounded corners, font=\small},
+      arrow/.style={-{stealth}, thick},
+      lbl/.style={font=\footnotesize, align=center}
+    ]
+    \node[box] (app) at (-5.9, 0) {Android app\\(Jetpack Compose,\\offline cache)};
+    \node[core] (api) at (0, 0) {FastAPI backend\\(forecasting models,\\alerts, daily refresh)};
+    \node[box] (db) at (5.9, 0) {Database\\(users, alert rules,\\notifications, expenses)};
+    \node[box] (amis) at (-4.3, -3.4) {AMIS Punjab\\(mandi prices)};
+    \node[box] (nasa) at (0, -3.4) {NASA POWER\\(observed weather)};
+    \node[box] (om) at (4.3, -3.4) {Open-Meteo\\(7-day forecast)};
+    \draw[arrow, <->] (app) -- node[above, lbl] {REST / JSON} (api);
+    \draw[arrow, <->] (api) -- node[above, lbl] {SQL} (db);
+    \draw[arrow] (amis) -- node[left, lbl] {daily\\download} (api);
+    \draw[arrow] (nasa) -- (api);
+    \draw[arrow] (om) -- (api);
+  \end{tikzpicture}
+  \caption{High-level system architecture of KisaanMadad.}
   \label{fig:high_level_arch}
 \end{figure}
 
-Figure~\ref{fig:high_level_arch} conceptually illustrates the data flow. The Jetpack Compose application securely sends data requests to the FastAPI backend according to RESTful principles. The server decides whether each request can be served from stable PostgreSQL objects or requires dynamic network loading from NASA POWER for evapotranspiration dynamics.
+Figure~\ref{fig:high_level_arch} illustrates the data flow. The Android application sends requests to the FastAPI backend following RESTful principles. The backend answers price, forecast and advice requests from its in-memory price store, account and planning requests from the database, and weather requests from cached NASA POWER and Open-Meteo data. A background job downloads the latest AMIS reports every day, reloads the price store and evaluates the users' price alert rules.
 
 \subsection{Subsystem Architecture}
 The main backend consists of four logical nodes based on the product scope, as shown in Figure~\ref{fig:subsystem_arch}.
 \begin{enumerate}
-    \item \textbf{Price Prediction Subsystem:} Accepts historical time series, normalizes tensors, and runs the CNN-LSTM predictor to return JSON confidence intervals \cite{murugesan2022forecasting}.
-    \item \textbf{Crop Recommendation Subsystem:} Houses the Multi-Criteria Decision Making matrix, which intersects GPS latitude data with on-site FAO calendars.
-    \item \textbf{Irrigation Scheduling Subsystem:} Houses the FAO-56 Penman-Monteith algorithms and Hargreaves fallback models running on atmospheric information \cite{allen1998crop,baber2024short}.
-    \item \textbf{Financial Planning Subsystem:} Processes yield, cost, revenue, and loan parameters through rule-based financial calculators.
+    \item \textbf{Price Prediction Subsystem (server):} Builds model inputs from the sanitized price history, runs the CNN-LSTM and outlook models, and returns medians, 80\% ranges and confidence ratings as JSON \cite{murugesan2022forecasting}. It also evaluates price alert rules.
+    \item \textbf{Crop Recommendation Subsystem (device):} Runs the multi-criteria scoring with the district's NASA POWER season normals and nearest-mandi distance supplied by the server.
+    \item \textbf{Irrigation Scheduling Subsystem (device):} Runs the FAO-56 Penman-Monteith calculation, with the Hargreaves fallback, on the district's 7-day forecast supplied by the server \cite{allen1998crop,baber2024short}.
+    \item \textbf{Financial Planning Subsystem (device and server):} Computes loans, revenue and margins on the device, using the latest AMIS mandi rate and outlook from the server; expense entries are stored on the server.
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -79,10 +97,10 @@ The main backend consists of four logical nodes based on the product scope, as s
 \section{Architectural Strategies}
 
 \subsection{Offline-First Mobile Caching}
-This approach overcomes rural network problems. The mobile client uses an internal SQLite storage layer. In cases of high network latency or lost connections, local mathematical requests fall back on the latest local matrices. The system discreetly notifies the user of out-of-date data through UI indicators.
+This approach overcomes rural network problems. Every successful response from the server is saved on the device under its request address. When the server cannot be reached, or the user switches on offline mode, the app serves the saved copy and shows a banner saying that it is displaying saved data and when it last synchronised. The irrigation, crop and finance calculations run on the device from these saved inputs, so they keep working offline.
 
 \subsection{Graceful Degradation for Real-Time Models}
-In the FAO-56 irrigation protocol, real-time meteorological failures could halt critical decisions. The system design therefore delegates calculations to resilient backend routines. If accurate NASA solar streams fail, the backend algorithm catches the error and routes the process block to the temperature-limited Hargreaves-Samani equation, which guarantees the output of a meaningful number \cite{baber2024short}.
+In the FAO-56 irrigation protocol, missing meteorological inputs could halt critical decisions. If humidity, wind speed or solar radiation is missing from the forecast, the planner switches to the temperature-based Hargreaves-Samani equation, which still produces a meaningful estimate \cite{baber2024short}. On the server, a failed weather or price refresh leaves the previous data in service rather than interrupting forecasts.
 
 \section{Domain Model / Class Diagram}
 The structural representation explicitly defines the software environment. It elucidates the multiplicity of association between the main entity, \textit{Policymaker}, and the underlying operational records, as shown in Figure~\ref{fig:class_diagram}.
@@ -112,8 +130,9 @@ The structural representation explicitly defines the software environment. It el
       \nodepart{two}
       - policymaker\_id : UUID \\
       - name : String \\
-      - phone : String \\
-      - land\_size : Float
+      - email : String \\
+      - district\_id : String \\
+      - jurisdiction\_ha : Float
       \nodepart{three}
       + register() \\
       + syncData()
@@ -182,10 +201,10 @@ The structural representation explicitly defines the software environment. It el
 \subsection{Asynchronous Executions}
 The computational complexity of CNN-LSTM sequence processing prevents synchronous blocking strategies. The application user interface consistently launches progress indicators for parallel thread executions, ensuring that presentation layers are not blocked during extensive algorithm calculations.
 
-\subsection{Strict Dependency Injection}
-The underlying logic is encapsulated through Dependency Injection (DI). This design principle ensures that processing components, such as the API call to NASA POWER or database connection wrappers, remain isolated. During automated testing in the QA phase, external data can be replaced with mock arrays in the local environment without restructuring the underlying logic.
+\subsection{Isolated External Services}
+Calls to external services (AMIS, NASA POWER, Open-Meteo, the mail server) are kept behind small functions, and the database session and signed-in user are provided to each API route by FastAPI's dependency system. During automated testing, these functions are replaced with test versions and a temporary database is used, so the tests never depend on a live service or touch real user data.
 
 \section{Conclusion}
-This chapter has outlined the high-level architecture for KisaanMadad's execution matrices. The macro deployment is underpinned by asynchronous routing that balances a lightweight mobile client with advanced cloud services. Designed redundancy proactively ensures decision support even in the presence of severe environmental constraints. The subsequent chapters identify the specific programmatic development and validation implementations based on these architectural designs.
+This chapter has outlined the architecture of KisaanMadad: a lightweight Android client, a FastAPI backend that holds the data and the forecasting models, and the external sources it draws on. Server-side forecasting keeps the models up to date without app releases, while on-device calculation and response caching keep the core tools usable without a connection. Chapter 7 describes how this design was implemented and tested.
 
 % === END CHAPTER 6 ===
